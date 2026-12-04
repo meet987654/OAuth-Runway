@@ -52,3 +52,11 @@ The PRD was written before the provider docs were checked. These are the places 
 ## 8. My own count was wrong
 
 - In the P1 review I reported "29 effort estimates". The actual count was 30 `active_hours` values: 25 of them my estimates, and 5 null values a provider didn't state. Only the 25 estimates carry `estimate: true`. Null values are not estimates.
+
+## 9. Model provider: Groq instead of Anthropic for the live runs (PRD deviation)
+
+- **PRD:** P2 uses the Anthropic TypeScript SDK with `ANTHROPIC_API_KEY`.
+- **What happened:** only a Groq key was available for the live runs.
+- **First model choice was wrong:** `llama-3.3-70b-versatile` is not listed on https://console.groq.com/docs/structured-outputs in either mode. Only `openai/gpt-oss-20b` and `openai/gpt-oss-120b` support `strict: true`.
+- **Change:** `lib/agent/groq.ts` implements the same `Llm` interface for Groq. The model is `openai/gpt-oss-120b`, and structured output uses `response_format: json_schema, strict: true`. The Anthropic path is unchanged and is still chosen whenever `ANTHROPIC_API_KEY` is set. `LLM_PROVIDER` can force either one.
+- **Limit:** Groq doesn't allow tool use and structured outputs in the same request. The discover turns use tools; the extract step uses the schema. That matches how the pipeline already splits the work, so nothing else changed.

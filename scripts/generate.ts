@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { collectEvidence } from "../lib/grade";
-import { anthropicLlm } from "../lib/agent/llm";
+import { getLlm } from "../lib/agent/llm";
 import { runAgent } from "../lib/agent/pipeline";
 import { getStore } from "../lib/agent/store";
 import { firecrawlSearcher } from "../lib/agent/tools";
@@ -17,7 +17,7 @@ const outDir = args.includes("--out") ? args[args.indexOf("--out") + 1]! : null;
 if (!query) throw new Error('usage: pnpm generate "App name" [--no-cache] [--out dir]');
 
 const store = await getStore();
-const llm = anthropicLlm();
+const llm = await getLlm();
 console.log(`model: ${llm.model} | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
 console.log(`query: ${JSON.stringify(query)}\n`);
 const out = await runAgent(query, {

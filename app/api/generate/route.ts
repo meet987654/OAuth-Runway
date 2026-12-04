@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { anthropicLlm } from "@/lib/agent/llm";
+import { getLlm } from "@/lib/agent/llm";
 import { CACHE_MS, normKey, runAgent } from "@/lib/agent/pipeline";
 import { clientIp, RateLimiter } from "@/lib/agent/ratelimit";
 import { getStore } from "@/lib/agent/store";
@@ -31,7 +31,8 @@ export async function POST(req: Request) {
 
   const rl = limiter.take(clientIp(req.headers));
   if (!rl.ok) return Response.json({ error: `rate limit: 5 runs per hour; retry in ${rl.retryAfter}s` }, { status: 429, headers: { "retry-after": String(rl.retryAfter) } });
-  if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: "server is missing ANTHROPIC_API_KEY" }, { status: 503 });
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.GROQ_API_KEY) return Response.json({ error: "server has no model key (ANTHROPIC_API_KEY or GROQ_API_KEY)" }, { status: 503 });
+  const llm = await getLlm();
 
   const enc = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
       const send = (o: unknown) => { try { controller.enqueue(enc.encode(sse(o))); } catch { /* client gone */ } };
       try {
         const out = await runAgent(query, {
-          llm: anthropicLlm(),
+          llm,
           store,
           searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
           onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail }),

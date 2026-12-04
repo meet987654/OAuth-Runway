@@ -78,3 +78,15 @@ export function anthropicLlm(model = process.env.ANTHROPIC_MODEL || "claude-opus
     },
   };
 }
+
+/**
+ * Pick the model provider. LLM_PROVIDER=anthropic|groq forces one; otherwise Anthropic when
+ * ANTHROPIC_API_KEY is set (the PRD default), else Groq when GROQ_API_KEY is set.
+ */
+export async function getLlm(): Promise<Llm> {
+  const forced = process.env.LLM_PROVIDER?.trim().toLowerCase();
+  const provider = forced || (process.env.ANTHROPIC_API_KEY ? "anthropic" : process.env.GROQ_API_KEY ? "groq" : "");
+  if (provider === "anthropic") return anthropicLlm();
+  if (provider === "groq") return (await import("./groq")).groqLlm();
+  throw new Error("no model provider configured: set ANTHROPIC_API_KEY or GROQ_API_KEY");
+}
