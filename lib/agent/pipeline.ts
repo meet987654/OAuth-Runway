@@ -8,12 +8,12 @@ import { randomUUID } from "node:crypto";
 import { computeGrade, type GradeResult } from "../grade";
 import { Guide } from "../schema";
 import { checkComposio } from "./composio";
-import { extractPassages, MAX_DOC_PAGES, officialDomains, pickPages, searchQueries, sectionSources, type Passage } from "./discover";
+import { extractPassages, MAX_DOC_PAGES, numberPassages, officialDomains, pickPages, resolveCites, searchQueries, sectionSources, type Passage } from "./discover";
 import {
   buildDraft, draftToGuide, EvidenceMapper, ResolveSchema, SECTIONS, slugify,
   type Downgrade, type FailedSection, type MapContext, type Resolution, type SectionName, type SectionOut,
 } from "./draft";
-import { ModelOutputError, ModelRateLimitError, type Llm } from "./llm";
+import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm } from "./llm";
 import { safeFetch } from "./net";
 import { redactIds } from "./redact";
 import type { RunTrace, StepEvent, Store } from "./store";
@@ -41,6 +41,8 @@ export type RunDeps = {
   now?: () => number;
   onEvent?: (e: StepEvent) => void;
   useCache?: boolean;
+  /** JS-rendering fetcher (Firecrawl scrape) for official pages that give no passages over a plain fetch. */
+  scraper?: Fetcher;
 };
 
 export type RunOutcome = {
@@ -64,9 +66,10 @@ const RESOLVE_SYSTEM = `You identify which software product a short query names,
 Set is_real_app=true only if the query clearly names a real, existing software product or online service (use the search results and what you reliably know). Invented or unrecognisable names, random words and non-software things are false: do not guess.
 For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
 
-const RULES = `Use ONLY the <source> passages below. Every claim has flat evidence fields:
-- evidence_kind "sourced" only with quote = verbatim text (1-2 sentences, under 300 characters) copied exactly from a passage, and source_url = exactly that passage's url.
-- otherwise evidence_kind "uncertain", quote null, a short note; source_url may name the page that lacks the fact, or null.
+const RULES = `Use ONLY the <source> passages below. Every sentence has an id like [P3.S2]. Every claim has flat evidence fields:
+- evidence_kind "sourced" only with cite_ids = the id(s) of the sentence(s) that state the fact: one sentence, or adjacent sentences of one passage. Never write quotes: the tool copies the cited sentences.
+- otherwise evidence_kind "uncertain", a short note, and cite_ids = [] (or the id of a sentence on the page that is related but doesn't state the fact).
+- Never cite an id that isn't in the sources.
 - unknown values are null, never guessed. Never invent waiting times: wait.days_hi is null unless a passage states it; if only a maximum is stated, max_only true and days_lo null.
 - hours_lo / hours_hi: your own small estimate of hands-on hours, or null.
 Fill every field. At most 6 items per list.`;
@@ -76,16 +79,16 @@ const SECTION_SYSTEM: Record<SectionName, string> = {
 required_for_production.value: is a review, approval or listing required before users outside the developer's own account can connect? null if the passages don't say.
 kind.value: none | optional_listing (a marketplace listing exists but isn't needed to connect) | light_review | app_review | verification | partner_program | closed. null if the passages don't say.`,
   setup: `Section: SETUP (first connection). ${RULES}
-public_third_party_oauth.value: can a third-party developer register an OAuth app that ANY user of the provider can authorize? false only if a passage shows API keys/personal tokens only, invite-only/partner-only access, or no public API; then cite that page. null if unknown.
+public_third_party_oauth.value: can a third-party developer register an OAuth app that ANY user of the provider can authorize? false only if a sentence shows API keys/personal tokens only, invite-only/partner-only access, or no public (or a discontinued) API; then cite that sentence. null if unknown.
 stages: what the developer does to connect their own account (register the app, set the redirect URI; with no Composio-managed app that is Composio's https://backend.composio.dev/api/v3/toolkits/auth/callback; test). who is you/agent/provider.
 you_do: the steps the human must do (sign in, create the app, paste the client secret into Composio).`,
   review_details: `Section: REVIEW DETAILS (production). ${RULES}
 security_assessment, paid_tier_required: true/false only if a passage says so, else null. test_mode_user_cap: the stated number of users allowed before review, else null.
 stages: production steps only (review, marketplace listing, verification), with stated waits only. provider_email_draft: null unless access is invite-only or partner-only.`,
   scopes: `Section: SCOPES. ${RULES}
-List the main scopes an agent needs (read and write). tier is basic unless a passage marks a scope sensitive, restricted, admin-only or partner-only. triggers_review: true/false only if a passage says, else null.`,
+List the main scopes an agent needs (read and write), only scopes named in the sources; an empty list if none are. tier is basic unless a passage marks a scope sensitive, restricted, admin-only or partner-only. triggers_review: true/false only if a passage says, else null.`,
   limits: `Section: LIMITS AND GOTCHAS. ${RULES}
-requirements: account or plan prerequisites. gotchas: rate limits, token expiry, regional data centres or API domains, redirect URI rules. blockers: symptom, cause, fix for common first-connection errors.`,
+Only items the sources state; empty lists if none. requirements: account or plan prerequisites. gotchas: rate limits, token expiry, regional data centres or API domains, redirect URI rules. blockers: symptom, cause, fix for common first-connection errors.`,
 };
 
 // ---------------------------------------------------------------- run
@@ -104,6 +107,9 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   let consoleCheck: ConsoleCheck | null = null;
   const extraUrls: string[] = [];
   const byModel: RunTrace["tokens"]["by_model"] = {};
+  const llmCalls: NonNullable<RunTrace["llm_calls"]> = [];
+  const timing = (step: string) => (t: CallTiming) => llmCalls.push({ step, ...t });
+  const jsUrls = new Set<string>();
   let stepStart = now();
 
   const emit = (step: string, status: StepEvent["status"], detail: string) => {
@@ -118,6 +124,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     urls: [...new Set([...tb.log.filter((l) => l.tool !== "search").map((l) => l.input), ...extraUrls])],
     tool_calls: tb.log,
     tokens: { input: budget.inputTokens, output: budget.outputTokens, cache_read: budget.cacheReadTokens, by_model: byModel },
+    llm_calls: llmCalls,
     ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model])].join(" + "), created_at: now(),
   });
   const usage = (model: string, m: Anthropic.Beta.BetaMessage) => {
@@ -157,6 +164,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       messages: [{ role: "user", content: `Query: ${JSON.stringify(query)}\n\nSearch results:\n${hits.length ? hits.map((h) => `- ${h.title} | ${h.url} | ${h.description.slice(0, 160)}`).join("\n") : "(none)"}` }],
       schema: ResolveSchema, effort: "low", maxTokens: 1_500, timeoutMs: llmTimeout(30_000), deadline,
       onWait: (ms, why) => emit("resolve", "info", `waiting ${Math.ceil(ms / 1000)} s: ${why}`),
+      onTiming: timing("resolve"),
     });
     usage(deps.models.resolve.model, r.message);
     if (!r.parsed) throw new Error("resolve returned no JSON");
@@ -215,8 +223,27 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       emit("discover", "error", `fetch ${url}: ${(e as Error).message}`);
     }
   }));
-  const okPages = pages.filter((p) => p.status < 400);
+  let okPages = pages.filter((p) => p.status < 400);
+  // JS fallback: an official page with no passages over a plain fetch is re-fetched once, rendered (Firecrawl scrape).
+  const empty = okPages.filter((p) => extractPassages(p).length === 0);
+  if (empty.length && deps.scraper) {
+    await Promise.all(empty.map(async (p) => {
+      try {
+        const js = await tb.refetchWith(p.url, deps.scraper!);
+        jsUrls.add(p.url);
+        if (js.finalUrl !== p.url) jsUrls.add(js.finalUrl);
+        const n = js.status < 400 ? extractPassages(js).length : 0;
+        emit("discover", "info", `${p.url}: 0 passages over plain fetch; JS-rendered re-fetch: HTTP ${js.status}, ${n} passages`);
+        okPages = okPages.map((x) => (x.url === p.url ? js : x));
+      } catch (e) {
+        emit("discover", "info", `${p.url}: 0 passages; JS re-fetch skipped: ${(e as Error).message}`);
+      }
+    }));
+    okPages = okPages.filter((p) => p.status < 400);
+  } else if (empty.length) emit("discover", "info", `${empty.length} pages gave 0 passages; no JS-rendering fetcher configured`);
   const passages: Passage[] = okPages.flatMap((p) => extractPassages(p));
+  const numbered = numberPassages(passages);
+  const cite = (ids: string[]) => resolveCites(ids, numbered);
   for (const p of okPages) {
     const mine = passages.filter((x) => x.url === p.url);
     emit("discover", "info", `${p.url}: HTTP ${p.status}, ${mine.length} passages, ${mine.reduce((a, x) => a + x.text.length, 0)} chars`);
@@ -263,13 +290,14 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       continue;
     }
     const call = async (chars: number, extra = ""): Promise<unknown> => {
-      const sources = sectionSources(passages, section, chars);
+      const sources = sectionSources(numbered, section, chars);
       const r = await deps.models.extract.parse({
         system: SECTION_SYSTEM[section],
         messages: [{ role: "user", content: `${header}${sources || "(no passages matched this section: every claim must be uncertain)"}${extra}` }],
         schema: SECTIONS[section] as never,
         effort: "low", maxTokens: SECTION_MAX_TOKENS[section], timeoutMs: llmTimeout(60_000), deadline,
         onWait: (ms, why) => emit("extract", "info", `${section}: waiting ${Math.ceil(ms / 1000)} s: ${why}`),
+        onTiming: timing(section),
       });
       usage(deps.models.extract.model, r.message);
       if (!r.parsed) throw new ModelOutputError("no JSON returned");
@@ -289,10 +317,11 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       // Grade E needs a fetched page behind "no public OAuth"; one retry with that feedback if it isn't.
       if (section === "setup" && !retried) {
         const s = result as SectionOut["setup"];
-        if (s.public_third_party_oauth.value === false && !mapper.fetchedOk(s.public_third_party_oauth.source_url ?? undefined)) {
+        const c = cite(s.public_third_party_oauth.cite_ids);
+        if (s.public_third_party_oauth.value === false && !(c.ok && mapper.fetchedOk(c.url))) {
           emit("extract", "error", `${section}: "no public OAuth" not backed by a fetched page; retrying once`);
           retried = true;
-          result = await call(SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the source page that shows it (sourced with a verbatim quote, or uncertain with that url), or set it true if no passage shows it.`);
+          result = await call(SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the sentence id that shows it in cite_ids, or set it null if no sentence shows it.`);
         }
       }
       (out as Record<string, unknown>)[section] = result;
@@ -313,7 +342,8 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   }
 
   // Failed sections keep their place with "extraction failed: <reason>" evidence; the rest are kept as extracted.
-  const built = buildDraft(out, failed);
+  const built = buildDraft(out, failed, cite);
+  if (built.dropped.length) emit("extract", "info", `dropped ${built.dropped.length} list items with no fetched source: ${built.dropped.map((d) => `${d.list}: ${d.value.slice(0, 60)}`).join("; ")}`);
   const mapped = draftToGuide(built.draft, ctx);
   const valid = Guide.safeParse({
     ...mapped.guide,
@@ -335,7 +365,9 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
 
   // ---------------- verify
   emit("verify", "start", "re-fetching every source_url");
-  const report = await verifyGuide(guide, fetcher, { deadline, now });
+  // Pages read through the JS-rendering fetcher are re-checked through it too.
+  const verifyFetcher: Fetcher = (url, o) => (jsUrls.has(url) && deps.scraper ? deps.scraper(url, o) : fetcher(url, o));
+  const report = await verifyGuide(guide, verifyFetcher, { deadline, now });
   extraUrls.push(...report.urls);
   if (report.skipped) stopped ??= "budget exceeded: time (verify)";
   emit("verify", "done", `${report.checked} sourced claims on ${report.urls.length} URLs: ${report.found} found, ${report.downgraded.length} downgraded${report.skipped ? `, ${report.skipped} not re-fetched in time` : ""}`);

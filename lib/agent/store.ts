@@ -23,6 +23,8 @@ export type RunTrace = {
   urls: string[];
   tool_calls: { tool: string; input: string; ok: boolean; note: string; ms: number }[];
   tokens: { input: number; output: number; cache_read: number; by_model: Record<string, { input: number; output: number; calls: number }> };
+  /** Every model HTTP attempt with its timing (waiting / request / response, provider queue and processing time). */
+  llm_calls?: ({ step: string } & import("./llm").CallTiming)[];
   ms: number;
   model: string;
   created_at: number;

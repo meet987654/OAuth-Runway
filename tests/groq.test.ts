@@ -20,7 +20,7 @@ function mockFetch(responses: { status?: number; body: unknown; headers?: Record
 const chat = (content: string, finish = "stop") => ({
   id: "c1", model: "openai/gpt-oss-120b",
   choices: [{ finish_reason: finish, message: { content } }],
-  usage: { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 200 } },
+  usage: { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 200 }, queue_time: 0.0123, total_time: 0.4567 },
 });
 
 const RESOLVED = { is_real_app: false, reason: "unknown", app_name: "Flurbix Cloud", homepage: null, developer_docs_url: null, developer_console_url: null, official_domains: [], oauth_hosts: [], composio_slug_guesses: [] };
@@ -181,6 +181,33 @@ describe("TPM pacing from real numbers", () => {
     const { f } = mockFetch([{ body: chat(JSON.stringify(RESOLVED)) }]);
     await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params());
     expect(c.waits).toEqual([]);
+  });
+});
+
+describe("per-call timing", () => {
+  it("reports waiting, request, response and Groq's own queue and total time for each attempt", async () => {
+    const c = clock(0);
+    const slow = (async () => { await c.sleep(1_500); return new Response(JSON.stringify(chat(JSON.stringify(RESOLVED))), { status: 200 }); }) as unknown as typeof fetch;
+    const timings: unknown[] = [];
+    await groqLlm("openai/gpt-oss-120b", FAKE_KEY, slow, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params({ onTiming: (t: unknown) => timings.push(t) }));
+    expect(timings).toEqual([{ model: "openai/gpt-oss-120b", attempt: 1, status: 200, waiting_ms: 0, request_ms: 1_500, response_ms: 0, queued_ms: 12, server_ms: 457, prompt_tokens: 1200, completion_tokens: 80 }]);
+  });
+
+  it("reports a timed-out attempt too (status error), then rethrows", async () => {
+    const c = clock(0);
+    const hang = (async () => { await c.sleep(60_000); throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }); }) as unknown as typeof fetch;
+    const timings: { status: unknown; request_ms: number; error?: string }[] = [];
+    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, hang, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params({ onTiming: (t: never) => timings.push(t) })).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(timings).toEqual([expect.objectContaining({ status: "error", request_ms: 60_000, error: "TimeoutError: The operation was aborted due to timeout" })]);
+  });
+
+  it("a 429 then success: two attempts, the second carrying the retry-after wait", async () => {
+    const c = clock(0);
+    const { f } = mockFetch([{ status: 429, headers: { "retry-after": "3" }, body: { error: { message: "rate" } } }, { body: chat(JSON.stringify(RESOLVED)) }]);
+    const timings: { attempt: number; status: unknown; waiting_ms: number }[] = [];
+    await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params({ onTiming: (t: never) => timings.push(t) }));
+    expect(timings.map((t) => [t.attempt, t.status, t.waiting_ms])).toEqual([[1, 429, 0], [2, 200, 3_000]]);
   });
 });
 

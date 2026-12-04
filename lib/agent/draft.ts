@@ -63,14 +63,13 @@ export const DraftSchema = z.object({
 export type Draft = z.infer<typeof DraftSchema>;
 
 // ---------------------------------------------------------------- sections (free-tier extraction: 5 small calls)
-// What the model fills is FLAT: each claim is {value, evidence_kind, source_url, quote, note}; code builds the
-// Claim objects. Every property is required, objects allow no extra properties, and "unknown" is null, never a
-// missing field. (The nested review.review.kind shape made gpt-oss-120b drop the inner object: see CORRECTIONS 11.)
+// What the model fills is FLAT: each claim is {value, evidence_kind, cite_ids, note}. The model never writes quote
+// text: it cites numbered sentences ([P3.S2]) and code builds the quote and source_url from them (selected, never
+// written). Every property is required, objects allow no extra properties, and "unknown" is null.
 
 const evFields = {
   evidence_kind: z.enum(["sourced", "uncertain"]),
-  source_url: z.string().nullable(),
-  quote: z.string().nullable(),
+  cite_ids: z.array(z.string()),
   note: z.string().nullable(),
 };
 const flat = <T extends z.ZodType>(v: T) => z.strictObject({ value: v, ...evFields });
@@ -119,68 +118,101 @@ export type SectionOut = { [K in SectionName]: z.infer<(typeof SECTIONS)[K]> };
 export type FailedSection = { section: SectionName; reason: string };
 
 type EvIn = z.infer<typeof Ev>;
-type FlatEv = { evidence_kind: "sourced" | "uncertain"; source_url: string | null; quote: string | null; note: string | null };
-const toEv = (f: FlatEv, prefix?: string): EvIn => ({
-  kind: prefix ? "uncertain" : f.evidence_kind,
-  source_url: f.source_url,
-  quote: prefix ? null : f.quote,
-  note: prefix ? `${prefix}${f.note ? `: ${f.note}` : ""}` : f.note,
-});
-const failedEv = (reason: string): EvIn => ({ kind: "uncertain", source_url: null, quote: null, note: `extraction failed: ${reason}` });
-/** A null ("unknown") value becomes a stated default with uncertain evidence: never a sourced claim. */
-function known<T>(f: { value: T | null } & FlatEv, fallback: T): { value: T; evidence: EvIn } {
-  return f.value === null ? { value: fallback, evidence: toEv(f, "unknown") } : { value: f.value, evidence: toEv(f) };
-}
-const stageFrom = (s: z.infer<typeof FlatReviewStage> & { steps?: z.infer<typeof FlatStep>[] }, phase: "first_connection" | "production"): Draft["stages"][number] => ({
-  key: s.key, title: s.title, short_name: null, who: s.who, phase, optional: s.optional, only_for_tiers: [], supersedes: [],
-  active_hours: { value: s.hours_lo !== null && s.hours_hi !== null ? { lo: s.hours_lo, hi: s.hours_hi } : null, evidence: { kind: "uncertain", source_url: null, quote: null, note: "estimate" } },
-  wait_days: { value: s.wait.days_hi !== null ? { lo: s.wait.days_lo, hi: s.wait.days_hi, max_only: s.wait.max_only } : null, evidence: toEv(s.wait) },
-  steps: (s.steps ?? []).map((st) => ({ text: st.text, url: st.url, evidence: toEv(st) })),
-});
+export type FlatEv = { evidence_kind: "sourced" | "uncertain"; cite_ids: string[]; note: string | null };
+/** Resolves cite ids to {url, quote}; see discover.resolveCites. */
+export type CiteResolver = (ids: string[]) => { ok: true; url: string; quote: string } | { ok: false; reason: string };
+
+export const NO_SOURCED_INFO = "No sourced information found for this section";
+export const NOT_GRADED_REVIEW = "Not graded: review requirements unknown";
+export const NOT_GRADED_SETUP = "Not graded: setup steps unknown";
 
 export type Built = {
   draft: Draft;
   /** null when the grade can be computed; otherwise why not (the UI shows it instead of a grade). */
   notGraded: string | null;
+  /** List items dropped because no fetched page backs them. */
+  dropped: { list: string; value: string; reason: string }[];
 };
-export const NOT_GRADED_REVIEW = "Not graded: review requirements unknown";
-export const NOT_GRADED_SETUP = "Not graded: setup steps unknown";
 
 /**
- * Build one Draft from the section outputs. A failed section keeps its place with placeholders whose evidence is
- * uncertain ("extraction failed: <reason>"). Placeholders never reach the grader: if review_gate failed or returned
- * an unknown gate, or setup failed, the result is not graded.
+ * Build one Draft from the section outputs.
+ * - Evidence: sourced needs resolvable cite_ids; code sets source_url and builds the quote from the cited sentences.
+ *   Unknown ids, or sourced without ids, become uncertain. Uncertain claims with valid cites keep the page as source_url.
+ * - Lists (scopes, gotchas, requirements, blockers): an item with no source_url fetched in this run is dropped. An
+ *   empty list gets one uncertain placeholder ("No sourced information found for this section").
+ * - A failed section keeps its place with placeholders whose evidence is "extraction failed: <reason>".
+ * - Placeholders never reach the grader: unknown review gate or failed setup -> not graded.
  */
-export function buildDraft(out: Partial<SectionOut>, failed: FailedSection[]): Built {
+export function buildDraft(out: Partial<SectionOut>, failed: FailedSection[], cite: CiteResolver): Built {
   const why = (s: SectionName) => failed.find((f) => f.section === s)?.reason ?? "section missing";
-  const fail = <T,>(value: T, s: SectionName) => ({ value, evidence: failedEv(why(s)) });
-  const { setup, scopes, review_gate: gate, review_details: det, limits } = out;
+  const failedEv = (s: SectionName): EvIn => ({ kind: "uncertain", source_url: null, quote: null, note: `extraction failed: ${why(s)}` });
+  const fail = <T,>(value: T, s: SectionName) => ({ value, evidence: failedEv(s) });
+  const toEv = (f: FlatEv, prefix?: string): EvIn => {
+    const r = f.cite_ids.length ? cite(f.cite_ids) : null;
+    const note = (extra?: string) => [prefix, extra, f.note].filter(Boolean).join(": ") || null;
+    if (r && !r.ok) return { kind: "uncertain", source_url: null, quote: null, note: note(`rejected citation (${r.reason})`) };
+    if (!r) return { kind: "uncertain", source_url: null, quote: null, note: note(f.evidence_kind === "sourced" ? "sourced without cite_ids" : undefined) };
+    if (prefix || f.evidence_kind === "uncertain") return { kind: "uncertain", source_url: r.url, quote: null, note: note() };
+    return { kind: "sourced", source_url: r.url, quote: r.quote, note: f.note };
+  };
+  /** A null ("unknown") value becomes a stated default with uncertain evidence: never a sourced claim. */
+  const known = <T,>(f: { value: T | null } & FlatEv, fallback: T) =>
+    f.value === null ? { value: fallback, evidence: toEv(f, "unknown") } : { value: f.value, evidence: toEv(f) };
+  const stageFrom = (st: z.infer<typeof FlatReviewStage> & { steps?: z.infer<typeof FlatStep>[] }, phase: "first_connection" | "production"): Draft["stages"][number] => ({
+    key: st.key, title: st.title, short_name: null, who: st.who, phase, optional: st.optional, only_for_tiers: [], supersedes: [],
+    active_hours: { value: st.hours_lo !== null && st.hours_hi !== null ? { lo: st.hours_lo, hi: st.hours_hi } : null, evidence: { kind: "uncertain", source_url: null, quote: null, note: "estimate" } },
+    wait_days: { value: st.wait.days_hi !== null ? { lo: st.wait.days_lo, hi: st.wait.days_hi, max_only: st.wait.max_only } : null, evidence: toEv(st.wait) },
+    steps: (st.steps ?? []).map((x) => ({ text: x.text, url: x.url, evidence: toEv(x) })),
+  });
 
+  const dropped: Built["dropped"] = [];
+  /** Keep list items whose evidence points at a page fetched in this run (every resolvable cite does). */
+  const backed = <T extends { evidence: EvIn }>(list: string, items: T[], label: (t: T) => string): T[] =>
+    items.filter((it) => {
+      if (it.evidence.source_url) return true;
+      dropped.push({ list, value: label(it), reason: it.evidence.note ?? "no fetched source" });
+      return false;
+    });
+  const placeholder = (s: SectionName, has: boolean): EvIn =>
+    has ? { kind: "uncertain", source_url: null, quote: null, note: NO_SOURCED_INFO } : failedEv(s);
+
+  const { setup, scopes, review_gate: gate, review_details: det, limits } = out;
   let notGraded: string | null = null;
   if (!gate || gate.required_for_production.value === null || gate.kind.value === null) notGraded = NOT_GRADED_REVIEW;
   else if (!setup) notGraded = NOT_GRADED_SETUP;
 
+  let scopeList = backed("scopes", (scopes?.scopes ?? []).map((x) => ({ name: x.name, purpose: x.purpose, tier: x.tier, triggers_review: known({ ...x, value: x.triggers_review }, false) as Draft["scopes"][number]["triggers_review"], evidence: toEv(x) })), (x) => x.name)
+    .map(({ evidence: _e, ...rest }) => rest);
+  if (!scopeList.length) scopeList = [{ name: "(none sourced)", purpose: scopes ? NO_SOURCED_INFO : `extraction failed: ${why("scopes")}`, tier: "basic", triggers_review: { value: false, evidence: placeholder("scopes", !!scopes) } }];
+  const claimList = (list: string, items: { value: string; evidence: EvIn }[]) => {
+    const kept = backed(list, items, (x) => x.value);
+    return kept.length ? kept : [{ value: limits ? NO_SOURCED_INFO : `extraction failed: ${why("limits")}`, evidence: placeholder("limits", !!limits) }];
+  };
+  const blockers = backed("blockers", (limits?.blockers ?? []).map((b) => ({ symptom: b.symptom, cause: b.cause, fix: b.fix, evidence: toEv(b) })), (b) => b.symptom);
+
   const draft: Draft = {
     public_third_party_oauth: setup ? known(setup.public_third_party_oauth, true) : fail(true, "setup"),
     stages: [
-      ...(setup?.stages ?? []).map((s) => stageFrom(s, "first_connection")),
-      ...(det?.stages ?? []).map((s) => stageFrom(s, "production")),
+      ...(setup?.stages ?? []).map((st) => stageFrom(st, "first_connection")),
+      ...(det?.stages ?? []).map((st) => stageFrom(st, "production")),
     ],
     you_do: setup?.you_do ?? [],
-    scopes: (scopes?.scopes ?? []).map((x) => ({ name: x.name, purpose: x.purpose, tier: x.tier, triggers_review: known({ ...x, value: x.triggers_review }, false) })),
+    scopes: scopeList,
     review: {
       required_for_production: gate ? known(gate.required_for_production, false) : fail(false, "review_gate"),
       kind: gate ? known(gate.kind, "none") : fail("none", "review_gate"),
       security_assessment: det ? known(det.security_assessment, false) : fail(false, "review_details"),
       paid_tier_required: det ? known(det.paid_tier_required, false) : fail(false, "review_details"),
-      test_mode_user_cap: det ? { value: det.test_mode_user_cap.value, evidence: toEv(det.test_mode_user_cap, det.test_mode_user_cap.value === null ? "unknown" : undefined) } : fail(null, "review_details"),
+      test_mode_user_cap: det
+        ? { value: det.test_mode_user_cap.value, evidence: toEv(det.test_mode_user_cap, det.test_mode_user_cap.value === null ? "unknown" : undefined) }
+        : fail(null, "review_details"),
     },
     provider_email_draft: det?.provider_email_draft ?? null,
-    requirements: limits ? limits.requirements.map((r) => ({ value: r.value, evidence: toEv(r) })) : [],
-    gotchas: limits ? limits.gotchas.map((r) => ({ value: r.value, evidence: toEv(r) })) : [],
-    blockers: limits ? limits.blockers.map((b) => ({ symptom: b.symptom, cause: b.cause, fix: b.fix, evidence: toEv(b) })) : [],
+    requirements: claimList("requirements", (limits?.requirements ?? []).map((r) => ({ value: r.value, evidence: toEv(r) }))),
+    gotchas: claimList("gotchas", (limits?.gotchas ?? []).map((r) => ({ value: r.value, evidence: toEv(r) }))),
+    blockers: blockers.length ? blockers : [{ symptom: limits ? NO_SOURCED_INFO : `extraction failed: ${why("limits")}`, cause: "", fix: "", evidence: placeholder("limits", !!limits) }],
   };
-  return { draft, notGraded };
+  return { draft, notGraded, dropped };
 }
 
 // ---------------------------------------------------------------- helpers

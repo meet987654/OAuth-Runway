@@ -8,7 +8,7 @@ import { collectEvidence } from "../lib/grade";
 import { getModels } from "../lib/agent/llm";
 import { runAgent } from "../lib/agent/pipeline";
 import { getStore } from "../lib/agent/store";
-import { firecrawlSearcher } from "../lib/agent/tools";
+import { firecrawlScraper, firecrawlSearcher } from "../lib/agent/tools";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const args = process.argv.slice(2);
@@ -23,6 +23,7 @@ console.log(`query: ${JSON.stringify(query)}\n`);
 const out = await runAgent(query, {
   models, store, budget: { ms: models.budgetMs },
   searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
+  scraper: firecrawlScraper(process.env.FIRECRAWL_API_KEY),
   useCache: !args.includes("--no-cache"),
   onEvent: (e) => console.log(`[${(e.ms ?? 0).toString().padStart(6)} ms] ${e.step.padEnd(8)} ${e.status.padEnd(5)} ${e.detail}`),
 });
@@ -44,6 +45,7 @@ if (out.guide) {
 const t = out.trace;
 console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
 for (const [m, u] of Object.entries(t.tokens.by_model)) console.log(`  ${m}: ${u.calls} calls, ${u.input} in + ${u.output} out`);
+for (const c of t.llm_calls ?? []) console.log(`  call ${c.step.padEnd(14)} #${c.attempt} ${String(c.status).padEnd(5)} waiting ${c.waiting_ms} ms | request ${c.request_ms} ms | response ${c.response_ms} ms | groq queued ${c.queued_ms ?? "?"} ms, total ${c.server_ms ?? "?"} ms${c.error ? ` | ${c.error}` : ""}`);
 if (outDir && out.guide) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${out.guide.slug}.json`), JSON.stringify(out.guide, null, 2));

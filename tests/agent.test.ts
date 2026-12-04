@@ -2,11 +2,11 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
 import { Guide } from "@/lib/schema";
 import { ResolveSchema, SECTIONS, type Resolution, type SectionName, type SectionOut } from "@/lib/agent/draft";
-import { extractPassages, isOfficial, officialDomains, pickPages, registrableDomain, searchQueries } from "@/lib/agent/discover";
+import { extractPassages, isOfficial, numberPassages, officialDomains, pickPages, registrableDomain, resolveCites, searchQueries, splitSentences } from "@/lib/agent/discover";
 import { ModelOutputError, ModelRateLimitError, type Llm, type ParseParams } from "@/lib/agent/llm";
 import { safeFetch, type Transport, type TransportRequest } from "@/lib/agent/net";
 import { FAILED_MESSAGE, NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
-import { NOT_GRADED_REVIEW, NOT_GRADED_SETUP } from "@/lib/agent/draft";
+import { NO_SOURCED_INFO, NOT_GRADED_REVIEW, NOT_GRADED_SETUP } from "@/lib/agent/draft";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
@@ -35,23 +35,24 @@ const resolution = (over: Partial<Resolution> = {}): Resolution => ({
   developer_console_url: null, official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
 });
 
-const src = (url: string, quote: string) => ({ evidence_kind: "sourced" as const, source_url: url, quote, note: null });
-const unc = (note: string) => ({ evidence_kind: "uncertain" as const, source_url: null, quote: null, note });
+// Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen.
+const cites = (...ids: string[]) => ({ evidence_kind: "sourced" as const, cite_ids: ids, note: null });
+const unc = (note: string, ...ids: string[]) => ({ evidence_kind: "uncertain" as const, cite_ids: ids, note });
 const REG_QUOTE = "Create an app in the Acme developer console to get a client ID.";
+const REVIEW_QUOTE = "Public apps must pass App Review before other workspaces can install them.";
 
 const sections = (): SectionOut => ({
   setup: {
-    public_third_party_oauth: { value: true, ...src(DOCS, REG_QUOTE) },
+    public_third_party_oauth: { value: true, ...cites("P1.S2") },
     stages: [{ key: "register", title: "Register an OAuth app", who: "you", optional: false, hours_lo: 0.25, hours_hi: 0.5,
       wait: { days_lo: null, days_hi: null, max_only: false, ...unc("instant") },
-      steps: [{ text: "Create the app", url: DOCS, ...src(DOCS, REG_QUOTE) }] }],
+      steps: [{ text: "Create the app", url: DOCS, ...cites("P1.S2") }] }],
     you_do: [{ step: "Create the app", url: DOCS }],
   },
-  scopes: { scopes: [{ name: "read", purpose: "read data", tier: "basic", triggers_review: false, ...unc("n/a") }] },
+  scopes: { scopes: [{ name: "read", purpose: "read data", tier: "basic", triggers_review: false, ...unc("consent screen lists scopes", "P1.S4") }] },
   review_gate: {
-    required_for_production: { value: true, ...src(DOCS, "Public apps must pass App Review before other workspaces can install them.") },
-    // A made-up quote: the verifier must downgrade it.
-    kind: { value: "app_review", ...src(DOCS, "App Review takes exactly three business days.") },
+    required_for_production: { value: true, ...cites("P1.S3") },
+    kind: { value: "app_review", ...cites("P1.S3") },
   },
   review_details: {
     security_assessment: { value: false, ...unc("not mentioned") },
@@ -102,10 +103,27 @@ const run = (llm: Llm, extra: Partial<Parameters<typeof runAgent>[1]> = {}) =>
 // ---------------------------------------------------------------- discovery
 
 describe("deterministic discovery", () => {
-  it("uses the four fixed queries", () => {
+  it("uses the six fixed queries", () => {
     expect(searchQueries("Pipedrive")).toEqual([
       "Pipedrive OAuth app register", "Pipedrive OAuth scopes", "Pipedrive app review OR verification OR marketplace", "Pipedrive API rate limits",
+      "Pipedrive developer API", "Pipedrive public API discontinued OR deprecated",
     ]);
+  });
+
+  it("shared hosting: only the exact hostname from resolve is official, never the whole platform domain", () => {
+    const r = resolution({ homepage: "https://www.pipedrive.com/", developer_docs_url: "https://pipedrive.readme.io/docs/marketplace-oauth-authorization", official_domains: ["pipedrive.com", "readme.io"], oauth_hosts: [] });
+    const d = officialDomains(r);
+    expect(d).toContain("pipedrive.readme.io");
+    expect(d).not.toContain("readme.io");
+    expect(isOfficial("https://pipedrive.readme.io/docs/x", d)).toBe(true);
+    expect(isOfficial("https://evilcorp.readme.io/docs/x", d)).toBe(false);
+    expect(isOfficial("https://api.pipedrive.readme.io/x", d)).toBe(false); // exact host only
+    expect(isOfficial("https://developers.pipedrive.com/x", d)).toBe(true); // normal domains still match subdomains
+    for (const host of ["acme.gitbook.io", "acme.notion.site", "acme.github.io", "acme.zendesk.com", "acme.intercom.help", "acme.helpscoutdocs.com", "acme.webflow.io", "acme.vercel.app"]) {
+      const dd = officialDomains(resolution({ homepage: `https://${host}/`, developer_docs_url: null, official_domains: [], oauth_hosts: [] }));
+      expect(dd).toEqual([host]);
+      expect(isOfficial(`https://other-${host}/`, dd)).toBe(false);
+    }
   });
 
   it("keeps only official domains plus docs.composio.dev, at most 6 pages, docs URL first", () => {
@@ -152,14 +170,28 @@ describe("deterministic discovery", () => {
 // ---------------------------------------------------------------- verifier and evidence rules
 
 describe("verifier", () => {
-  it("downgrades a fake quote and verifies a real one", async () => {
-    const out = await run(fakeLlm().llm);
-    expect(out.status).toBe("done");
+  it("verifies selected quotes on re-fetch, and downgrades one that's gone from the page", async () => {
+    let n = 0;
+    const changing: Fetcher = async (url) => {
+      const f = fakeFetcher(basePages).f;
+      if (url !== DOCS) return f(url);
+      n++;
+      // Second fetch of DOCS (the verifier's) no longer has the review sentence.
+      return { status: 200, finalUrl: url, hops: [url], contentType: "text/html", body: n === 1 ? DOCS_HTML : DOCS_HTML.replace(REVIEW_QUOTE, "Apps are reviewed."), truncated: false };
+    };
+    const out = await run(fakeLlm().llm, { fetcher: changing });
     const g = out.guide!;
-    expect(g.review.kind.evidence).toMatchObject({ kind: "uncertain", verified: false, note: QUOTE_NOT_FOUND });
-    expect(g.review.required_for_production.evidence).toMatchObject({ kind: "sourced", verified: true, source_url: DOCS });
-    expect(out.verify!.downgraded).toEqual([{ url: DOCS, quote: "App Review takes exactly three business days." }]);
+    expect(g.stages[0]!.steps[0]!.evidence).toMatchObject({ kind: "sourced", verified: true, quote: REG_QUOTE, source_url: DOCS });
+    expect(g.review.required_for_production.evidence).toMatchObject({ kind: "uncertain", verified: false, note: QUOTE_NOT_FOUND });
+    expect(out.verify!.downgraded).toEqual([{ url: DOCS, quote: REVIEW_QUOTE }, { url: DOCS, quote: REVIEW_QUOTE }]);
     expect(Guide.safeParse(g).success).toBe(true);
+  });
+
+  it("all selected quotes are found when the page is unchanged", async () => {
+    const out = await run(fakeLlm().llm);
+    expect(out.verify!.downgraded).toEqual([]);
+    expect(out.verify!.found).toBe(out.verify!.checked);
+    expect(out.status).toBe("done");
   });
 
   it("downgrades every quote when the page fails on re-fetch", async () => {
@@ -168,18 +200,119 @@ describe("verifier", () => {
     expect(r.found).toBe(0);
   });
 
-  it("makes a sourced claim uncertain when its URL was never fetched in the run", async () => {
-    const limits = { requirements: [], blockers: [], gotchas: [{ value: "Tokens expire after 1 hour.", ...src("https://elsewhere.test/x", "Access tokens expire after one hour.") }] };
-    const out = await run(fakeLlm({ sections: { limits: [limits] } }).llm);
-    expect(out.guide!.gotchas[0]!.evidence).toMatchObject({ kind: "uncertain" });
-    expect(out.guide!.gotchas[0]!.evidence.note).toMatch(/source not fetched in this run/);
-  });
-
   it("never lets the model produce tested evidence; effort is an estimate", async () => {
     const g = (await run(fakeLlm().llm)).guide!;
     expect(g.stages[0]!.active_hours.evidence).toMatchObject({ kind: "uncertain", estimate: true });
     const tested = JSON.stringify(g).match(/"kind":"tested"/g) ?? [];
     expect(tested.length).toBe(g.agent_checks.length + g.gotchas.filter((x) => x.evidence.kind === "tested").length);
+  });
+});
+
+// ---------------------------------------------------------------- selected quotes
+
+describe("selected quotes (cite ids, never written)", () => {
+  const page = { url: DOCS, finalUrl: DOCS, status: 200, fetched_at: "", truncated: false,
+    text: "Intro line.\nOAuth apps need a client ID. Register it in the console! Then set the redirect URI.\nTokens expire after 1 hour. Refresh tokens don't expire." };
+  const numbered = numberPassages(extractPassages(page));
+
+  it("numbers sentences; each sentence is exact source text", () => {
+    const ids = numbered.flatMap((p) => p.sentences.map((x) => [x.id, x.text]));
+    expect(ids).toEqual([
+      ["P1.S1", "Intro line."], ["P1.S2", "OAuth apps need a client ID."], ["P1.S3", "Register it in the console!"],
+      ["P1.S4", "Then set the redirect URI."], ["P1.S5", "Tokens expire after 1 hour."], ["P1.S6", "Refresh tokens don't expire."],
+    ]);
+    for (const p of numbered) for (const x of p.sentences) expect(p.text.slice(x.start, x.end)).toBe(x.text);
+  });
+
+  it("the quote equals the exact source text of the cited sentences, source_url from the passage's page", () => {
+    expect(resolveCites(["P1.S2", "P1.S3"], numbered)).toEqual({ ok: true, url: DOCS, quote: "OAuth apps need a client ID. Register it in the console!", ids: ["P1.S2", "P1.S3"] });
+    expect(resolveCites(["P1.S4", "P1.S5"], numbered)).toMatchObject({ ok: true, quote: "Then set the redirect URI.\nTokens expire after 1 hour." });
+  });
+
+  it("a made-up id is rejected", () => {
+    expect(resolveCites(["P9.S9"], numbered)).toEqual({ ok: false, reason: "unknown cite id P9.S9" });
+    expect(resolveCites(["P1.S2", "P1.S99"], numbered)).toMatchObject({ ok: false });
+    expect(resolveCites([], numbered)).toMatchObject({ ok: false, reason: "no cite_ids" });
+  });
+
+  it("no quote ever contains text the passage doesn't (every combination of ids)", () => {
+    const all = numbered.flatMap((p) => p.sentences.map((x) => x.id));
+    for (const a of all) for (const b of all) for (const c of [[a], [a, b], [b, a]]) {
+      const r = resolveCites(c, numbered);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(numbered[0]!.text.includes(r.quote)).toBe(true);
+    }
+  });
+
+  it("splitSentences keeps offsets into the original text", () => {
+    const t = "  A b.  C d?\nE f";
+    expect(splitSentences(t).map((x) => t.slice(x.start, x.end))).toEqual(["A b.", "C d?", "E f"]);
+  });
+
+  it("in a run: a sourced claim citing a made-up id becomes uncertain (rejected citation)", async () => {
+    const gate = { ...sections().review_gate, required_for_production: { value: true, ...cites("P7.S3") } };
+    const out = await run(fakeLlm({ sections: { review_gate: [gate] } }).llm);
+    expect(out.guide!.review.required_for_production.evidence).toMatchObject({ kind: "uncertain" });
+    expect(out.guide!.review.required_for_production.evidence.note).toMatch(/rejected citation \(unknown cite id P7.S3\)/);
+    expect(out.guide!.review.required_for_production.evidence.quote).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- sourced-only lists
+
+describe("sourced-only lists", () => {
+  it("Netflix case: invented scopes and gotchas with no fetched source are dropped; empty lists get one uncertain placeholder", async () => {
+    const invented = (note: string) => ({ evidence_kind: "uncertain" as const, cite_ids: [], note });
+    const scopes = { scopes: ["user_profile_read", "watch_history_write", "playback_control"].map((name) => ({ name, purpose: "p", tier: "basic" as const, triggers_review: null, ...invented("No source passage provided; scope inferred as typical for Netflix integrations") })) };
+    const limits = {
+      requirements: [{ value: "Netflix partner account", ...invented("typical") }],
+      gotchas: [{ value: "Access tokens expire after a short period (usually 1 hour).", ...invented("not stated") }, { value: "Made-up id", ...cites("P42.S1") }],
+      blockers: [{ symptom: "401", cause: "expired token", fix: "refresh", ...invented("typical") }],
+    };
+    const out = await run(fakeLlm({ sections: { scopes: [scopes], limits: [limits] } }).llm);
+    const g = out.guide!;
+    expect(g.scopes).toEqual([{ name: "(none sourced)", purpose: NO_SOURCED_INFO, tier: "basic", triggers_review: { value: false, evidence: { kind: "uncertain", note: NO_SOURCED_INFO } } }]);
+    expect(g.gotchas.filter((x) => x.evidence.kind !== "tested")).toEqual([{ value: NO_SOURCED_INFO, evidence: { kind: "uncertain", note: NO_SOURCED_INFO } }]);
+    expect(g.requirements).toEqual([{ value: NO_SOURCED_INFO, evidence: { kind: "uncertain", note: NO_SOURCED_INFO } }]);
+    expect(g.blockers).toEqual([{ symptom: NO_SOURCED_INFO, cause: "", fix: "", evidence: { kind: "uncertain", note: NO_SOURCED_INFO } }]);
+    expect(JSON.stringify(g)).not.toMatch(/watch_history_write|playback_control|usually 1 hour/);
+    expect(out.trace.steps.some((s) => /dropped 7 list items with no fetched source/.test(s.detail))).toBe(true);
+  });
+
+  it("keeps a list item whose cite resolves to a fetched page (sourced or uncertain)", async () => {
+    const limits = { requirements: [], blockers: [], gotchas: [{ value: "Apps need review.", ...cites("P1.S3") }, { value: "Consent shows scopes.", ...unc("related", "P1.S4") }] };
+    const g = (await run(fakeLlm({ sections: { limits: [limits] } }).llm)).guide!;
+    expect(g.gotchas.filter((x) => x.evidence.kind !== "tested").map((x) => [x.value, x.evidence.kind, x.evidence.source_url])).toEqual([
+      ["Apps need review.", "sourced", DOCS], ["Consent shows scopes.", "uncertain", DOCS],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------- JS fallback
+
+describe("JS-rendered fallback", () => {
+  it("a page with 0 passages is re-fetched once through the scraper; the verifier re-checks it through the scraper too", async () => {
+    const SPA = "https://developers.acme.test/spa";
+    const pages = { ...basePages, [DOCS]: { body: "<html><body><div id=root></div></body></html>" } };
+    const scraperCalls: string[] = [];
+    const scraper: Fetcher = async (url) => {
+      scraperCalls.push(url);
+      return { status: 200, finalUrl: url, hops: [url], contentType: "text/markdown; via=firecrawl-scrape", body: `# OAuth\n\n${REG_QUOTE}\n\n${REVIEW_QUOTE}\n\nRequested scopes are shown on the consent screen.`, truncated: false };
+    };
+    const { f, calls } = fakeFetcher(pages);
+    const out = await run(fakeLlm().llm, { fetcher: f, scraper });
+    expect(scraperCalls.filter((u) => u === DOCS)).toHaveLength(2); // discovery + verify
+    expect(calls.filter((u) => u === DOCS)).toHaveLength(1); // plain fetch only once
+    expect(out.guide!.stages[0]!.steps[0]!.evidence).toMatchObject({ kind: "sourced", verified: true, quote: REG_QUOTE });
+    expect(out.trace.steps.some((s) => /JS-rendered re-fetch: HTTP 200, 1 passages/.test(s.detail))).toBe(true);
+    expect(out.trace.tool_calls.some((t) => t.tool === "fetch_page_js" && t.input === DOCS)).toBe(true);
+    expect(SPA).toBeTruthy();
+  });
+
+  it("without a scraper, says so and carries on", async () => {
+    const pages = { ...basePages, [DOCS]: { body: "<html><body><div id=root></div></body></html>" } };
+    const out = await run(fakeLlm().llm, { fetcher: fakeFetcher(pages).f });
+    expect(out.trace.steps.some((s) => /gave 0 passages; no JS-rendering fetcher configured/.test(s.detail))).toBe(true);
   });
 });
 
@@ -192,7 +325,7 @@ describe("sectioned extraction", () => {
     expect(["review_gate", "setup", "review_details", "scopes", "limits"].map(f.count)).toEqual([1, 1, 1, 1, 1]);
     const g = out.guide!;
     expect(g.stages.map((s) => [s.id, s.phase])).toEqual([["register", "first_connection"], ["review", "production"]]);
-    expect(g.review.required_for_production).toMatchObject({ value: true, evidence: { kind: "sourced", quote: "Public apps must pass App Review before other workspaces can install them." } });
+    expect(g.review.required_for_production).toMatchObject({ value: true, evidence: { kind: "sourced", quote: REVIEW_QUOTE, source_url: DOCS } });
     // null = unknown: a stated default with uncertain evidence, never sourced
     expect(g.review.paid_tier_required).toMatchObject({ value: false, evidence: { kind: "uncertain", note: "unknown: not mentioned" } });
     expect(out.grade).toBeDefined();
@@ -369,7 +502,7 @@ describe("saying no", () => {
   });
 
   it("grades E when a fetched page backs 'no public third-party OAuth'", async () => {
-    const setup = { ...sections().setup, public_third_party_oauth: { value: false, evidence_kind: "uncertain" as const, source_url: DOCS, quote: null, note: "page lists no third-party apps" } };
+    const setup = { ...sections().setup, public_third_party_oauth: { value: false, ...unc("page lists no third-party apps", "P1.S1") } };
     const f = fakeLlm({ sections: { setup: [setup] } });
     const out = await run(f.llm);
     expect(f.count("setup")).toBe(1);

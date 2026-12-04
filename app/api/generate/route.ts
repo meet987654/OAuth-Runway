@@ -3,7 +3,7 @@ import { getModels } from "@/lib/agent/llm";
 import { CACHE_MS, normKey, runAgent } from "@/lib/agent/pipeline";
 import { clientIp, RateLimiter } from "@/lib/agent/ratelimit";
 import { getStore } from "@/lib/agent/store";
-import { firecrawlSearcher } from "@/lib/agent/tools";
+import { firecrawlScraper, firecrawlSearcher } from "@/lib/agent/tools";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,6 +44,7 @@ export async function POST(req: Request) {
           budget: { ms: models.budgetMs },
           store,
           searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
+          scraper: firecrawlScraper(process.env.FIRECRAWL_API_KEY),
           onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail }),
           useCache: true,
         });

@@ -12,7 +12,8 @@ export class BudgetExceeded extends Error {
 }
 
 export type BudgetLimits = { ms: number; pages: number; tokens: number; searches: number; probes: number };
-export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 12, tokens: 400_000, searches: 6, probes: 8 };
+/** searches: 1 for resolve + 6 fixed discovery queries (+1 spare). */
+export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 12, tokens: 400_000, searches: 8, probes: 8 };
 
 export class Budget {
   readonly start: number;
@@ -89,6 +90,28 @@ export function firecrawlSearcher(apiKey: string | undefined): Searcher {
   };
 }
 
+/**
+ * Firecrawl v2 scrape as a Fetcher: renders JavaScript and returns the page as markdown. Used only to re-fetch an
+ * official page that gave no passages over a plain fetch; the verifier uses the same fetcher for that URL.
+ */
+export function firecrawlScraper(apiKey: string | undefined): Fetcher | undefined {
+  if (!apiKey) return undefined;
+  return async (url, opts) => {
+    const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: true }),
+      signal: AbortSignal.timeout(Math.max(opts?.timeoutMs ?? 30_000, 30_000)),
+    });
+    if (!res.ok) throw new Error(`scrape failed: HTTP ${res.status}`);
+    const j = (await res.json()) as { data?: { markdown?: string; metadata?: { statusCode?: number; url?: string } } };
+    return {
+      status: j.data?.metadata?.statusCode ?? 200, finalUrl: j.data?.metadata?.url ?? url, hops: [url],
+      contentType: "text/markdown; via=firecrawl-scrape", body: j.data?.markdown ?? "", truncated: false,
+    };
+  };
+}
+
 // ---------------------------------------------------------------- toolbox
 
 export class Toolbox {
@@ -118,14 +141,21 @@ export class Toolbox {
     return this.timed("search", query, () => this.searcher(query, limit), (r) => `${r.length} results`);
   }
 
+  /** Re-fetch a page through a JS-rendering fetcher, replacing the cached plain-fetch copy. Counts as a page. */
+  async refetchWith(url: string, fetcher: Fetcher): Promise<Page> {
+    this.pages.delete(url);
+    return this.fetchPage(url, "fetch_page_js", fetcher);
+  }
+
   /** Fetch a page as text (max 30k chars). Cached per run: a repeat costs nothing. */
-  async fetchPage(url: string): Promise<Page> {
+  async fetchPage(url: string, tool = "fetch_page", fetcher: Fetcher = this.fetcher): Promise<Page> {
     const hit = this.pages.get(url);
     if (hit) return hit;
     this.budget.takePage();
-    return this.timed("fetch_page", url, async () => {
-      const r = await this.fetcher(url);
-      const isHtml = /html/i.test(r.contentType) || /^\s*</.test(r.body);
+    return this.timed(tool, url, async () => {
+      const r = await fetcher(url);
+      // Markdown (JS-rendered via scrape) goes through the same text pass as HTML, as the verifier's matcher does.
+      const isHtml = /html|markdown/i.test(r.contentType) || /^\s*</.test(r.body);
       const page: Page = {
         url, finalUrl: r.finalUrl, status: r.status,
         text: (isHtml ? htmlToText(r.body) : r.body).slice(0, PAGE_CHARS),

@@ -14,7 +14,7 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { ModelOutputError, ModelRateLimitError, type Llm, type ParseParams } from "./llm";
+import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm, type ParseParams } from "./llm";
 import { redactIds } from "./redact";
 
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
@@ -29,7 +29,7 @@ type ChatResponse = {
   id: string;
   model: string;
   choices: { finish_reason: string; message: { content: string | null } }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number }; queue_time?: number; total_time?: number };
 };
 
 export class GroqError extends Error {
@@ -183,14 +183,37 @@ export function groqLlm(
   const wait = opts.sleep ?? sleep;
   const now = opts.now ?? Date.now;
 
-  const send = async (body: Record<string, unknown>, timeoutMs: number) => {
-    const res = await doFetch(GROQ_URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ model, ...body }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    return { res, text: await res.text() };
+  /** One timed HTTP attempt. Reports timing even when it throws (timeout, network). */
+  const send = async (body: Record<string, unknown>, timeoutMs: number, attempt: number, waitingMs: number, onTiming?: (t: CallTiming) => void) => {
+    const t0 = now();
+    let t1 = t0;
+    const report = (status: CallTiming["status"], text: string | null, error?: string) => {
+      let usage: ChatResponse["usage"] | undefined;
+      if (text && status === 200) try { usage = (JSON.parse(text) as ChatResponse).usage; } catch { /* reported below as a parse failure */ }
+      onTiming?.({
+        model, attempt, status, waiting_ms: Math.round(waitingMs), request_ms: t1 - t0, response_ms: now() - t1,
+        queued_ms: usage?.queue_time !== undefined ? Math.round(usage.queue_time * 1000) : null,
+        server_ms: usage?.total_time !== undefined ? Math.round(usage.total_time * 1000) : null,
+        prompt_tokens: usage?.prompt_tokens ?? null, completion_tokens: usage?.completion_tokens ?? null,
+        ...(error ? { error: redactIds(error).slice(0, 200) } : {}),
+      });
+    };
+    try {
+      const res = await doFetch(GROQ_URL, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model, ...body }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      t1 = now();
+      const text = await res.text();
+      report(res.status, text);
+      return { res, text };
+    } catch (e) {
+      if (t1 === t0) t1 = now();
+      report("error", null, `${(e as Error).name}: ${(e as Error).message}`);
+      throw e;
+    }
   };
 
   return {
@@ -207,24 +230,27 @@ export function groqLlm(
       const deadline = p.deadline ?? Infinity;
 
       const ms = bucket.waitFor(need);
+      let waited = 0;
       if (ms > 0) {
         if (now() + ms > deadline) throw new ModelRateLimitError(`model rate limit: ${model} needs ${Math.ceil(ms / 1000)} s for ~${need} tokens to free up, past the run budget`);
         p.onWait?.(ms, `${model}: next call ~${need} tokens, ${Math.floor(bucket.available())} of ${bucket.limit} available (Groq rate-limit headers)`);
         await wait(ms);
+        waited = ms;
       }
 
-      const call = async () => {
-        const r = await send(body, p.timeoutMs);
+      let attempt = 0;
+      const call = async (waitingMs: number) => {
+        const r = await send(body, p.timeoutMs, ++attempt, waitingMs, p.onTiming);
         bucket.fromHeaders(r.res.headers);
         return r;
       };
-      let { res, text } = await call();
+      let { res, text } = await call(waited);
       if (res.status === 429) {
         const after = retryAfterMs(res.headers, text);
         if (now() + after > deadline) throw new ModelRateLimitError(redactIds(`model rate limit: ${model} 429, retry-after ${Math.ceil(after / 1000)} s is past the run budget`));
         p.onWait?.(after, `${model} returned 429; waiting retry-after once`);
         await wait(after);
-        ({ res, text } = await call());
+        ({ res, text } = await call(after));
         if (res.status === 429) throw new ModelRateLimitError(redactIds(`model rate limit: ${model} 429 twice: ${text.slice(0, 300)}`));
       }
       if (!res.ok) {

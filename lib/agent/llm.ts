@@ -15,6 +15,29 @@ export type ParseParams<T> = {
   deadline?: number;
   /** Told about any pacing wait, so the UI can stream it. */
   onWait?: (ms: number, why: string) => void;
+  /** Told about every HTTP attempt, with its timing (for the trace). */
+  onTiming?: (t: CallTiming) => void;
+};
+
+/**
+ * One HTTP attempt to the model, timed in four parts:
+ * - waiting_ms: our own wait before sending (TPM pacing, or retry-after after a 429)
+ * - request_ms: send -> response headers
+ * - response_ms: headers -> full body read
+ * - queued_ms / server_ms: the provider's own queue time and total processing time, when it reports them
+ */
+export type CallTiming = {
+  model: string;
+  attempt: number;
+  status: number | "error";
+  waiting_ms: number;
+  request_ms: number;
+  response_ms: number;
+  queued_ms: number | null;
+  server_ms: number | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  error?: string;
 };
 
 /** One structured-output call. Tests pass a fake; production uses the Anthropic or Groq client. */
