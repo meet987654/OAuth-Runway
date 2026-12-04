@@ -25,6 +25,22 @@ export function htmlToText(html: string): string {
   return decodeEntities(body).replace(/[ \t\f\v ]+/g, " ").replace(/\n\s*/g, "\n").trim();
 }
 
+/**
+ * Clean page text before passages are cut and sentences numbered (and, identically, before the verifier matches):
+ * markdown images removed entirely, markdown links replaced by their text, bare URLs carrying a query string dropped
+ * (signed URLs, tracking links), runs of spaces collapsed. Line breaks are kept: passages are built from lines.
+ */
+export function cleanText(s: string): string {
+  return s
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/[^\s)\]]*\?[^\s)\]]*/g, "")
+    .replace(/[ \t\f\v ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Lowercase, unify quotes/dashes, strip markdown emphasis and collapse whitespace. */
 export function normalize(s: string): string {
   return decodeEntities(s)
@@ -47,6 +63,8 @@ export function containsQuote(page: string, quote: string): boolean {
   const q = normalize(quote);
   if (q.length === 0) return false;
   if (normalize(htmlToText(page)).includes(q)) return true;
+  // Quotes are cut from cleaned text (lib/text.ts cleanText): match against the same cleaning.
+  if (normalize(cleanText(htmlToText(page))).includes(q)) return true;
   // Some docs ship content inside JSON (Next.js RSC payloads); unescape and try the raw source too.
   const raw = page.replace(/\\"/g, '"').replace(/\n/g, " ").replace(/\u0026/g, "&").replace(/\u003c/g, "<").replace(/\u003e/g, ">");
   return normalize(htmlToText(raw)).includes(q);

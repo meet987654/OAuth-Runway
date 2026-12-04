@@ -134,6 +134,8 @@ export const Guide = z
   sections_failed: z.array(z.object({ section: z.string(), reason: z.string() })).optional(),
   /** Set when the grade can't be computed honestly (e.g. review requirements unknown). The UI shows it instead of a grade. */
   not_graded: z.string().optional(),
+  /** With not_graded: each unknown, the question that settles it, and which page type would confirm it. */
+  unknowns: z.array(z.object({ field: z.string(), question: z.string(), confirm_with: z.string() })).optional(),
   generated: z.object({
     by: z.enum(["library", "agent"]),
     model: z.string().optional(),

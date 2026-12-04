@@ -25,6 +25,8 @@ export type RunTrace = {
   tokens: { input: number; output: number; cache_read: number; by_model: Record<string, { input: number; output: number; calls: number }> };
   /** Every model HTTP attempt with its timing (waiting / request / response, provider queue and processing time). */
   llm_calls?: ({ step: string } & import("./llm").CallTiming)[];
+  /** Support check counts: quotes checked against their claims, and those downgraded. */
+  support_check?: { checked: number; downgraded: number; unchecked: number; items: { id: string; claim: string; quote: string; reason: string }[]; errors: string[] };
   ms: number;
   model: string;
   created_at: number;

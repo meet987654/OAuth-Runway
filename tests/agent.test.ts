@@ -7,6 +7,8 @@ import { ModelOutputError, ModelRateLimitError, type Llm, type ParseParams } fro
 import { safeFetch, type Transport, type TransportRequest } from "@/lib/agent/net";
 import { FAILED_MESSAGE, NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
 import { NO_SOURCED_INFO, NOT_GRADED_REVIEW, NOT_GRADED_SETUP } from "@/lib/agent/draft";
+import { NOT_SUPPORTED, SupportSchema } from "@/lib/agent/support";
+import { cleanText } from "@/lib/text";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
@@ -17,7 +19,7 @@ import { resultHeadline } from "@/lib/ui/result";
 
 const DOCS = "https://developers.acme.test/oauth";
 const REVIEW = "https://developers.acme.test/review";
-const DOCS_HTML = `<html><body><h1>OAuth</h1><p>Create an app in the Acme developer console to get a client ID.</p><p>Public apps must pass App Review before other workspaces can install them.</p><p>Requested scopes are shown on the consent screen.</p></body></html>`;
+const DOCS_HTML = `<html><body><h1>OAuth</h1><p>Create an app in the Acme developer console to get a client ID.</p><p>Public apps must pass App Review before other workspaces can install them.</p><p>Requested scopes are shown on the consent screen.</p><p>Payment facility is not available in your region yet.</p></body></html>`;
 
 function fakeFetcher(pages: Record<string, { status?: number; body: string; type?: string }>) {
   const calls: string[] = [];
@@ -32,10 +34,10 @@ function fakeFetcher(pages: Record<string, { status?: number; body: string; type
 
 const resolution = (over: Partial<Resolution> = {}): Resolution => ({
   is_real_app: true, reason: "known product", app_name: "Acme", homepage: "https://acme.test/", developer_docs_url: DOCS,
-  developer_console_url: null, official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
+  developer_console_url: null, docs_hosts: [], official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
 });
 
-// Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen.
+// Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen, P1.S5 payment/region.
 const cites = (...ids: string[]) => ({ evidence_kind: "sourced" as const, cite_ids: ids, note: null });
 const unc = (note: string, ...ids: string[]) => ({ evidence_kind: "uncertain" as const, cite_ids: ids, note });
 const REG_QUOTE = "Create an app in the Acme developer console to get a client ID.";
@@ -69,8 +71,11 @@ const msg = (): Anthropic.Beta.BetaMessage =>
 
 type Reply = unknown | Error;
 /** Scripted model. Each section gets a queue of replies (an Error is thrown); the last one repeats. */
-function fakeLlm(opts: { resolve?: Resolution; sections?: Partial<Record<SectionName, Reply[]>>; onCall?: (p: ParseParams<unknown>) => void } = {}) {
+type SupportIn = { id: string; claim: string; quote: string };
+/** Scripted model. Support checks answer supports=true unless `support` says otherwise. */
+function fakeLlm(opts: { resolve?: Resolution; sections?: Partial<Record<SectionName, Reply[]>>; onCall?: (p: ParseParams<unknown>) => void; support?: (x: SupportIn) => { supports: boolean; reason: string } } = {}) {
   const calls: { name: string; chars: number }[] = [];
+  const supportSeen: SupportIn[] = [];
   const base = sections();
   const queues = Object.fromEntries((Object.keys(SECTIONS) as SectionName[]).map((k) => [k, [...(opts.sections?.[k] ?? [base[k]])]])) as Record<SectionName, Reply[]>;
   const llm: Llm = {
@@ -78,6 +83,12 @@ function fakeLlm(opts: { resolve?: Resolution; sections?: Partial<Record<Section
     async parse(p) {
       opts.onCall?.(p as ParseParams<unknown>);
       const chars = JSON.stringify(p.messages).length;
+      if (p.schema === (SupportSchema as unknown)) {
+        const items = JSON.parse(String(p.messages[0]!.content)) as SupportIn[];
+        calls.push({ name: "support", chars });
+        supportSeen.push(...items);
+        return { parsed: { results: items.map((x) => ({ id: x.id, ...(opts.support?.(x) ?? { supports: true, reason: "states it" }) })) } as never, message: msg() };
+      }
       if (p.schema === (ResolveSchema as unknown)) {
         calls.push({ name: "resolve", chars });
         return { parsed: (opts.resolve ?? resolution()) as never, message: msg() };
@@ -90,7 +101,7 @@ function fakeLlm(opts: { resolve?: Resolution; sections?: Partial<Record<Section
       return { parsed: structuredClone(r) as never, message: msg() };
     },
   };
-  return { llm, calls, count: (n: string) => calls.filter((c) => c.name === n).length };
+  return { llm, calls, supportSeen, count: (n: string) => calls.filter((c) => c.name === n).length };
 }
 
 const basePages = {
@@ -107,7 +118,15 @@ describe("deterministic discovery", () => {
     expect(searchQueries("Pipedrive")).toEqual([
       "Pipedrive OAuth app register", "Pipedrive OAuth scopes", "Pipedrive app review OR verification OR marketplace", "Pipedrive API rate limits",
       "Pipedrive developer API", "Pipedrive public API discontinued OR deprecated",
+      "Pipedrive marketplace publish app review OR approval OR listing",
     ]);
+  });
+
+  it("docs hosts from resolve count as official, exactly (pipedrive.readme.io)", () => {
+    const d = officialDomains(resolution({ homepage: "https://www.pipedrive.com/", developer_docs_url: null, official_domains: ["pipedrive.com"], oauth_hosts: [], docs_hosts: ["pipedrive.readme.io", "developers.pipedrive.com"] }));
+    expect(d.sort()).toEqual(["pipedrive.com", "pipedrive.readme.io"]);
+    expect(isOfficial("https://pipedrive.readme.io/docs/marketplace-app-approval", d)).toBe(true);
+    expect(isOfficial("https://other.readme.io/docs", d)).toBe(false);
   });
 
   it("shared hosting: only the exact hostname from resolve is official, never the whole platform domain", () => {
@@ -375,7 +394,7 @@ describe("sectioned extraction", () => {
     expect(out.guide!.review.kind.evidence.note).toMatch(/^extraction failed: /);
     expect(out.guide!.stages.length).toBeGreaterThan(0); // setup kept
     expect(out.trace.steps.some((s) => s.step === "grade" && s.status === "done")).toBe(false);
-    expect(out.trace.steps.find((s) => s.step === "grade")).toMatchObject({ status: "skip", detail: NOT_GRADED_REVIEW });
+    expect(out.trace.steps.find((s) => s.step === "grade" && s.status === "skip")).toMatchObject({ detail: NOT_GRADED_REVIEW });
     expect(store.guides.size).toBe(1);
   });
 
@@ -422,6 +441,110 @@ describe("sectioned extraction", () => {
     const all = JSON.stringify({ out: { ...out, trace: undefined }, runs: store.runs, guides: [...store.guides.values()] });
     expect(all).not.toMatch(/org_0fake|acct_9f8e/);
     expect(all).toContain("org_[redacted]");
+  });
+});
+
+// ---------------------------------------------------------------- cited review gate
+
+describe("review gate must be cited", () => {
+  it("Zoho-style uncited gate (uncertain, model knowledge): not graded, with unknowns, page type and the provider email", async () => {
+    const gate = {
+      required_for_production: { value: true, ...unc("It is common for Zoho Marketplace apps to need approval before they can be used by customers outside the developer's org.") },
+      kind: { value: "app_review" as const, ...unc("Zoho Marketplace typically requires an app review before public listing, but the provided sources do not explicitly say.") },
+    };
+    const out = await run(fakeLlm({ sections: { review_gate: [gate] } }).llm);
+    const g = out.guide!;
+    expect(out.grade).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.status).toBe("partial");
+    expect(g.review.required_for_production.evidence.note).toMatch(/^unknown: not cited from a fetched page \(model said true\)/);
+    expect(g.unknowns!.map((u) => u.field)).toEqual(["review.required_for_production", "review.kind"]);
+    expect(g.unknowns![0]!.confirm_with).toMatch(/app review \/ marketplace publishing policy page/);
+    for (const u of g.unknowns!) expect(g.provider_email_draft).toContain(u.question);
+    expect(g.provider_email_draft).toMatch(/^Subject: OAuth app requirements for Acme/);
+  });
+
+  it("sourced but without cite_ids still counts as unknown", async () => {
+    const gate = { ...sections().review_gate, kind: { value: "app_review" as const, evidence_kind: "sourced" as const, cite_ids: [], note: null } };
+    const out = await run(fakeLlm({ sections: { review_gate: [gate] } }).llm);
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.guide!.unknowns!.map((u) => u.field)).toEqual(["review.kind"]);
+  });
+
+  it("a cited gate that the support check rejects is not graded either", async () => {
+    const out = await run(fakeLlm({ support: (x) => (x.id === "review.kind" ? { supports: false, reason: "the sentence doesn't name the review type" } : { supports: true, reason: "ok" }) }).llm);
+    expect(out.grade).toBeUndefined();
+    expect(out.guide!.review.kind.evidence).toMatchObject({ kind: "uncertain", note: expect.stringMatching(/^quote doesn't support the claim: the sentence doesn't name the review type/) });
+  });
+
+  it("cited, supported and re-verified gate: graded, no unknowns, no email", async () => {
+    const out = await run(fakeLlm().llm);
+    expect(out.grade).toBeDefined();
+    expect(out.guide!.unknowns).toBeUndefined();
+    expect(out.guide!.provider_email_draft).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- support check
+
+describe("support check", () => {
+  const regions = { requirements: [], blockers: [], gotchas: [
+    { value: "Some Zoho Marketplace extensions are not available in certain regions; attempts to install them fail.", ...cites("P1.S5") },
+    { value: "Public apps need App Review before other workspaces can install them.", ...cites("P1.S3") },
+  ] };
+  // The fake stands in for gpt-oss-20b: it rejects the regions/payment pair, as the real check should.
+  const judge = (x: SupportIn) => (/regions/.test(x.claim) && /Payment facility/.test(x.quote) ? { supports: false, reason: "the quote is about payments, not extension availability" } : { supports: true, reason: "states it" });
+
+  it("Zoho 'regions' gotcha vs the payment quote -> downgraded; the matching pair stays sourced; counts in the trace", async () => {
+    const f = fakeLlm({ sections: { limits: [regions] }, support: judge });
+    const out = await run(f.llm);
+    const gs = out.guide!.gotchas.filter((x) => x.evidence.kind !== "tested");
+    expect(gs[0]!.evidence).toMatchObject({ kind: "uncertain", quote: "Payment facility is not available in your region yet.", note: `${NOT_SUPPORTED}: the quote is about payments, not extension availability` });
+    expect(gs[1]!.evidence).toMatchObject({ kind: "sourced", verified: true, quote: REVIEW_QUOTE });
+    expect(f.supportSeen).toContainEqual(expect.objectContaining({ claim: regions.gotchas[0]!.value, quote: "Payment facility is not available in your region yet." }));
+    expect(out.trace.support_check).toMatchObject({ downgraded: 1, unchecked: 0 });
+    expect(out.trace.support_check!.checked).toBe(f.supportSeen.length);
+    expect(out.support!.downgraded[0]).toMatchObject({ reason: "the quote is about payments, not extension availability" });
+  });
+
+  it("runs before the verifier: a downgraded claim isn't re-verified", async () => {
+    const out = await run(fakeLlm({ sections: { limits: [regions] }, support: judge }).llm);
+    expect(out.verify!.checked).toBe(out.support!.checked - out.support!.downgraded.length);
+  });
+
+  it("batches pairs (8 per call) and a failed batch leaves claims unchecked, never 'supported'", async () => {
+    const many = { requirements: [], blockers: [], gotchas: Array.from({ length: 10 }, (_, i) => ({ value: `Fact ${i}`, ...cites("P1.S3") })) };
+    const f = fakeLlm({ sections: { limits: [many] } });
+    const out = await run(f.llm);
+    expect(f.count("support")).toBe(Math.ceil(f.supportSeen.length / 8));
+    const failing: Llm = { model: "small", parse: async (p) => { if (p.schema === (SupportSchema as unknown)) throw new ModelRateLimitError("model rate limit: 429 twice"); return f.llm.parse(p); } };
+    const out2 = await runAgent("Acme", { models: { resolve: failing, extract: f.llm }, store: memoryStore(), fetcher: fakeFetcher(basePages).f });
+    expect(out2.trace.support_check).toMatchObject({ checked: 0, downgraded: 0 });
+    expect(out2.trace.support_check!.unchecked).toBeGreaterThan(0);
+    expect(out.trace.support_check!.unchecked).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- clean passages
+
+describe("clean passages", () => {
+  it("removes markdown images (incl. X-Amz signed URLs), keeps link text, drops bare query URLs, collapses spaces", () => {
+    const md = "Some devices have a Netflix button.   ![](https://s3.amazonaws.com/prod/icon.png?X-Amz-Security-Token=IQoJb3JpZ2luX2VjEXAMPLE&X-Amz-Signature=abc123)\nSee [the help page](https://help.example.com/x?ref=nav) for more.\nDownload: https://cdn.example.com/f.zip?X-Amz-Credential=AKIAEXAMPLE&X-Amz-Expires=300 now";
+    const c = cleanText(md);
+    expect(c).toBe("Some devices have a Netflix button.\nSee the help page for more.\nDownload: now");
+    expect(c).not.toMatch(/X-Amz|amazonaws|https?:/);
+  });
+
+  it("no sentence or quote can contain the signed URL", async () => {
+    const page = { url: DOCS, finalUrl: DOCS, status: 200, fetched_at: "", truncated: false, text: "OAuth tokens expire after one hour. ![icon](https://s3.amazonaws.com/a.png?X-Amz-Security-Token=SECRETISH)" };
+    const numbered = numberPassages(extractPassages(page));
+    expect(JSON.stringify(numbered)).not.toMatch(/X-Amz|SECRETISH/);
+    expect(numbered[0]!.sentences.map((x) => x.text)).toEqual(["OAuth tokens expire after one hour."]);
+  });
+
+  it("the verifier matches quotes cut from cleaned markdown", async () => {
+    const { containsQuote } = await import("@/lib/text");
+    expect(containsQuote("Use [the OAuth guide](https://x.test/g?a=1) to register.", "Use the OAuth guide to register.")).toBe(true);
   });
 });
 
@@ -557,7 +680,9 @@ describe("cache, rate limit, traces", () => {
     const t = store.runs[0]!;
     expect(t.steps.map((s) => s.step)).toEqual(expect.arrayContaining(["resolve", "discover", "probe", "extract", "verify", "grade", "save"]));
     expect(t.urls).toContain(DOCS);
-    expect(t.tokens.by_model).toEqual({ small: { input: 100, output: 50, calls: 1 }, "fake-model": { input: 500, output: 250, calls: 5 } });
+    // the small model does resolve + the support check
+    expect(t.tokens.by_model).toEqual({ small: { input: 200, output: 100, calls: 2 }, "fake-model": { input: 500, output: 250, calls: 5 } });
+    expect(t.support_check).toMatchObject({ checked: expect.any(Number), downgraded: 0, unchecked: 0 });
     expect(JSON.stringify(t)).not.toContain(process.env.ANTHROPIC_API_KEY);
     delete process.env.ANTHROPIC_API_KEY;
   });

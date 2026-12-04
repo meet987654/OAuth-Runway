@@ -35,9 +35,14 @@ if (out.guide) {
   if (out.grade) {
     console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
     console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);
-  } else console.log(`grade: ${out.not_graded ?? "not graded"}`);
+  } else {
+    console.log(`grade: ${out.not_graded ?? "not graded"}`);
+    for (const u of out.guide.unknowns ?? []) console.log(`  unknown ${u.field}: "${u.question}" (confirm with ${u.confirm_with})`);
+  }
   if (out.guide.sections_failed?.length) console.log(`sections failed: ${out.guide.sections_failed.map((f) => `${f.section} (${f.reason})`).join("; ")}`);
   console.log(`evidence: ${ev.length} claims | tested ${ev.filter((e) => e.kind === "tested").length} | sourced ${ev.filter((e) => e.kind === "sourced").length} (verified ${ev.filter((e) => e.kind === "sourced" && e.verified).length}) | uncertain ${ev.filter((e) => e.kind === "uncertain").length} (of which ${ev.filter((e) => e.estimate).length} effort estimates)`);
+  if (out.support) console.log(`support check: ${out.support.checked} checked, ${out.support.downgraded.length} downgraded${out.support.unchecked ? `, ${out.support.unchecked} unchecked` : ""}`);
+  for (const d of out.support?.downgraded ?? []) console.log(`  not supported: "${d.claim}" vs "${d.quote}" (${d.reason})`);
   console.log(`verify: ${out.verify ? `${out.verify.found}/${out.verify.checked} quotes found, ${out.verify.downgraded.length} downgraded` : "n/a (cached)"}`);
   if (out.verify?.downgraded.length) for (const d of out.verify.downgraded) console.log(`  downgraded: ${d.url} :: "${d.quote}"`);
   if (out.grade) console.log(`confidence: ${out.grade.confidence.label} (${out.grade.confidence.note})`);

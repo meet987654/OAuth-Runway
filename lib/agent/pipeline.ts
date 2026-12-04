@@ -10,7 +10,7 @@ import { Guide } from "../schema";
 import { checkComposio } from "./composio";
 import { extractPassages, MAX_DOC_PAGES, numberPassages, officialDomains, pickPages, resolveCites, searchQueries, sectionSources, type Passage } from "./discover";
 import {
-  buildDraft, draftToGuide, EvidenceMapper, ResolveSchema, SECTIONS, slugify,
+  buildDraft, draftToGuide, EvidenceMapper, gradeGate, unknownsEmail, ResolveSchema, SECTIONS, slugify,
   type Downgrade, type FailedSection, type MapContext, type Resolution, type SectionName, type SectionOut,
 } from "./draft";
 import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm } from "./llm";
@@ -18,6 +18,7 @@ import { safeFetch } from "./net";
 import { redactIds } from "./redact";
 import type { RunTrace, StepEvent, Store } from "./store";
 import { Budget, BudgetExceeded, DEFAULT_BUDGET, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type Page, type ProbeResult, type SearchHit, type Searcher } from "./tools";
+import { checkSupport, type SupportReport } from "./support";
 import { verifyGuide, type VerifyReport } from "./verify";
 
 export const NOT_FOUND_MESSAGE = "couldn't identify this app";
@@ -56,6 +57,7 @@ export type RunOutcome = {
   guide?: Guide;
   grade?: GradeResult;
   verify?: VerifyReport;
+  support?: SupportReport;
   downgrades?: Downgrade[];
   trace: RunTrace;
 };
@@ -64,7 +66,7 @@ export type RunOutcome = {
 
 const RESOLVE_SYSTEM = `You identify which software product a short query names, for a tool that explains how to set up OAuth for that product.
 Set is_real_app=true only if the query clearly names a real, existing software product or online service (use the search results and what you reliably know). Invented or unrecognisable names, random words and non-software things are false: do not guess.
-For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
+For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); the exact hostnames serving its developer docs, including on shared hosting (e.g. "pipedrive.readme.io", "developers.pipedrive.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
 
 const RULES = `Use ONLY the <source> passages below. Every sentence has an id like [P3.S2]. Every claim has flat evidence fields:
 - evidence_kind "sourced" only with cite_ids = the id(s) of the sentence(s) that state the fact: one sentence, or adjacent sentences of one passage. Never write quotes: the tool copies the cited sentences.
@@ -110,6 +112,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const llmCalls: NonNullable<RunTrace["llm_calls"]> = [];
   const timing = (step: string) => (t: CallTiming) => llmCalls.push({ step, ...t });
   const jsUrls = new Set<string>();
+  let supportCheck: RunTrace["support_check"];
   let stepStart = now();
 
   const emit = (step: string, status: StepEvent["status"], detail: string) => {
@@ -125,6 +128,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     tool_calls: tb.log,
     tokens: { input: budget.inputTokens, output: budget.outputTokens, cache_read: budget.cacheReadTokens, by_model: byModel },
     llm_calls: llmCalls,
+    ...(supportCheck ? { support_check: supportCheck } : {}),
     ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model])].join(" + "), created_at: now(),
   });
   const usage = (model: string, m: Anthropic.Beta.BetaMessage) => {
@@ -348,7 +352,6 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const valid = Guide.safeParse({
     ...mapped.guide,
     ...(failed.length ? { sections_failed: failed } : {}),
-    ...(built.notGraded ? { not_graded: built.notGraded } : {}),
   });
   if (!valid.success) {
     const reason = `extraction failed: Guide validation: ${valid.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`;
@@ -359,9 +362,21 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const downgrades = mapped.downgrades;
   if (mapped.unbackedClosed) { stopped ??= "no-public-OAuth claim not backed by a fetched page"; emit("extract", "error", "grade E is not backed by any fetched page: guide marked partial"); }
   if (failed.length) stopped ??= `sections failed: ${failed.map((f) => f.section).join(", ")}`;
-  if (built.notGraded) stopped ??= built.notGraded;
   if (downgrades.length) emit("extract", "info", `${downgrades.length} claims made uncertain before verify (${[...new Set(downgrades.map((d) => d.reason))].join("; ")})`);
   emit("extract", "done", `merged: ${guide.stages.length} stages, ${guide.scopes.length} scopes, ${guide.gotchas.length} gotchas${failed.length ? `; failed: ${failed.map((f) => f.section).join(", ")}` : ""}`);
+
+  // ---------------- support check: does each selected quote back its claim? (small model, before the verifier)
+  emit("support", "start", `checking that each quote supports its claim (${deps.models.resolve.model})`);
+  const support = await checkSupport(guide, deps.models.resolve, {
+    deadline, timeoutMs: llmTimeout(30_000),
+    onWait: (ms, why) => emit("support", "info", `waiting ${Math.ceil(ms / 1000)} s: ${why}`),
+    onTiming: timing("support"),
+    onUsage: (m) => usage(deps.models.resolve.model, m),
+  });
+  supportCheck = { checked: support.checked, downgraded: support.downgraded.length, unchecked: support.unchecked, items: support.downgraded, errors: support.errors };
+  for (const d of support.downgraded) emit("support", "info", `downgraded ${d.id}: "${d.claim.slice(0, 80)}" vs "${d.quote.slice(0, 80)}": ${d.reason}`);
+  for (const e of support.errors) emit("support", "error", e);
+  emit("support", "done", `${support.checked} checked, ${support.downgraded.length} downgraded${support.unchecked ? `, ${support.unchecked} unchecked` : ""}`);
 
   // ---------------- verify
   emit("verify", "start", "re-fetching every source_url");
@@ -372,7 +387,15 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   if (report.skipped) stopped ??= "budget exceeded: time (verify)";
   emit("verify", "done", `${report.checked} sourced claims on ${report.urls.length} URLs: ${report.found} found, ${report.downgraded.length} downgraded${report.skipped ? `, ${report.skipped} not re-fetched in time` : ""}`);
 
-  // ---------------- grade (never from placeholders)
+  // ---------------- grade (never from placeholders or uncited review answers)
+  const gate = gradeGate(guide, !!out.setup);
+  if (gate.notGraded) {
+    guide.not_graded = gate.notGraded;
+    guide.unknowns = gate.unknowns;
+    guide.provider_email_draft = unknownsEmail(guide.app_name, gate.unknowns);
+    stopped ??= gate.notGraded;
+    emit("grade", "info", `unknown: ${gate.unknowns.map((u) => `${u.field} (confirm with ${u.confirm_with})`).join("; ")}`);
+  }
   if (stopped) guide.partial = true;
   const grade = guide.not_graded ? undefined : computeGrade(guide);
   if (grade) emit("grade", "done", `${grade.grade}: ${grade.reason}`);
@@ -384,5 +407,5 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   emit("save", "done", `${guide.slug}${guide.partial ? ` (partial: ${stopped})` : ""}`);
   const t = trace(status, guide.slug, appKey);
   await deps.store.saveRun(t);
-  return { status, slug: guide.slug, guide, grade, ...(guide.not_graded ? { not_graded: guide.not_graded } : {}), verify: report, downgrades, trace: t };
+  return { status, slug: guide.slug, guide, grade, ...(guide.not_graded ? { not_graded: guide.not_graded } : {}), support, verify: report, downgrades, trace: t };
 }

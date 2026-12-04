@@ -23,6 +23,8 @@ export const GROQ_EXTRACT_MODEL = "openai/gpt-oss-120b";
 const STRICT_MODELS = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
 /** Free tier, per model (console.groq.com/docs/rate-limits): gpt-oss-20b and -120b are 8K TPM. */
 export const DEFAULT_TPM = 8_000;
+/** Safety margin on the expected size of the next call (the estimate ran low: five 429s in three runs). */
+export const PACING_MARGIN = 1.15;
 
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 type ChatResponse = {
@@ -96,10 +98,10 @@ export class TokenBucket {
     if (promptTokens > 0) this.charsPerToken = promptChars / promptTokens;
     if (completionTokens > 0) this.outs = [...this.outs.slice(-4), completionTokens];
   }
-  /** Expected tokens for the next call: prompt from chars, output from the average real completion (capped). */
+  /** Expected tokens for the next call: prompt from chars, output from the average real completion (capped), plus a 15% margin. */
   expected(promptChars: number, maxOut: number): number {
     const out = this.outs.length ? Math.ceil((this.outs.reduce((a, b) => a + b, 0) / this.outs.length) * 1.2) : 800;
-    return Math.ceil(promptChars / this.charsPerToken) + Math.min(maxOut, out);
+    return Math.ceil((Math.ceil(promptChars / this.charsPerToken) + Math.min(maxOut, out)) * PACING_MARGIN);
   }
   /** ms to wait until `need` tokens are available (0 = send now). */
   waitFor(need: number): number {

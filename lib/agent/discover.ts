@@ -4,6 +4,7 @@
  * keep verbatim passages around OAuth terms, at most ~1,500 tokens per page -> number every sentence [P{n}.S{m}].
  * The model cites sentence ids; code builds quotes from them. Quotes are selected, never written.
  */
+import { cleanText } from "../text";
 import type { Resolution } from "./draft";
 import type { Page, SearchHit } from "./tools";
 
@@ -19,6 +20,7 @@ export const searchQueries = (app: string) => [
   `${app} API rate limits`,
   `${app} developer API`,
   `${app} public API discontinued OR deprecated`,
+  `${app} marketplace publish app review OR approval OR listing`,
 ];
 
 /**
@@ -63,7 +65,7 @@ const hostOf = (u: string | null | undefined): string | null => {
  * domains, except on shared hosting, where only the exact hostname counts (a bare "readme.io" is dropped).
  */
 export function officialDomains(r: Resolution): string[] {
-  const hosts = [r.homepage, r.developer_docs_url, r.developer_console_url, ...r.oauth_hosts, ...r.official_domains].map(hostOf).filter((h): h is string => !!h);
+  const hosts = [r.homepage, r.developer_docs_url, r.developer_console_url, ...r.oauth_hosts, ...r.official_domains, ...r.docs_hosts].map(hostOf).filter((h): h is string => !!h);
   const out = hosts.map((h) => {
     if (!isShared(h)) return registrableDomain(h);
     return SHARED_HOSTING.includes(h) ? null : h;
@@ -114,7 +116,7 @@ export type Passage = { url: string; text: string; terms: string[] };
  * Text is copied as-is from the page text so quotes taken from it survive the verifier.
  */
 export function extractPassages(page: Page, maxChars = PAGE_PASSAGE_CHARS, terms = OAUTH_TERMS): Passage[] {
-  const lines = page.text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = cleanText(page.text).split("\n").map((l) => l.trim()).filter(Boolean);
   const hit = lines.map((l) => {
     const low = l.toLowerCase();
     return terms.filter((t) => low.includes(t));

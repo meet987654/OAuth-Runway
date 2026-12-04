@@ -23,7 +23,7 @@ const chat = (content: string, finish = "stop") => ({
   usage: { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 200 }, queue_time: 0.0123, total_time: 0.4567 },
 });
 
-const RESOLVED = { is_real_app: false, reason: "unknown", app_name: "Flurbix Cloud", homepage: null, developer_docs_url: null, developer_console_url: null, official_domains: [], oauth_hosts: [], composio_slug_guesses: [] };
+const RESOLVED = { is_real_app: false, reason: "unknown", app_name: "Flurbix Cloud", homepage: null, developer_docs_url: null, developer_console_url: null, docs_hosts: [], official_domains: [], oauth_hosts: [], composio_slug_guesses: [] };
 const params = (over: object = {}) => ({ system: "s", messages: [{ role: "user" as const, content: "q" }], schema: ResolveSchema, effort: "low" as const, maxTokens: 500, timeoutMs: 5000, ...over });
 
 /** Fake clock: sleep advances it. */
@@ -138,10 +138,11 @@ describe("TPM pacing from real numbers", () => {
 
   it("expected size learns from real usage instead of a fixed estimate", () => {
     const b = new TokenBucket();
-    expect(b.expected(8_000, 1_000)).toBe(2_000 + 800);
+    // +15% margin on every expected size
+    expect(b.expected(8_000, 1_000)).toBe(Math.ceil((2_000 + 800) * 1.15));
     b.learn(8_000, 2_500, 300); // 3.2 chars per token, 300 completion tokens
-    expect(b.expected(8_000, 1_000)).toBe(2_500 + 360);
-    expect(b.expected(8_000, 200)).toBe(2_500 + 200); // capped by max output
+    expect(b.expected(8_000, 1_000)).toBe(Math.ceil((2_500 + 360) * 1.15));
+    expect(b.expected(8_000, 200)).toBe(Math.ceil((2_500 + 200) * 1.15)); // capped by max output
   });
 
   it("only waits when the next call won't fit, using the last response's headers", async () => {

@@ -25,6 +25,7 @@ export const ResolveSchema = z.strictObject({
   homepage: z.string().nullable(),
   developer_docs_url: z.string().nullable(),
   developer_console_url: z.string().nullable().describe("Where developers register OAuth apps, if known"),
+  docs_hosts: z.array(z.string()).describe("Exact hostnames serving the provider's developer docs, including on shared hosting, e.g. pipedrive.readme.io, developers.pipedrive.com"),
   official_domains: z.array(z.string()).describe("The provider's own registrable domains for docs and developer pages, e.g. pipedrive.com, zoho.com"),
   oauth_hosts: z.array(z.string()).describe("Hostnames likely to serve OAuth/OIDC (e.g. accounts.example.com)"),
   composio_slug_guesses: z.array(z.string()).describe("Likely Composio toolkit slugs, lowercase with underscores, e.g. zoho, pipedrive"),
@@ -126,6 +127,47 @@ export const NO_SOURCED_INFO = "No sourced information found for this section";
 export const NOT_GRADED_REVIEW = "Not graded: review requirements unknown";
 export const NOT_GRADED_SETUP = "Not graded: setup steps unknown";
 
+export type Unknown = { field: string; question: string; confirm_with: string };
+const REVIEW_PAGE = "the provider's app review / marketplace publishing policy page in its developer docs";
+const UNKNOWN_TEXT: Record<string, Unknown> = {
+  "review.required_for_production": { field: "review.required_for_production", question: "Is an app review, approval or marketplace listing required before users outside our own account can authorize our OAuth app?", confirm_with: REVIEW_PAGE },
+  "review.kind": { field: "review.kind", question: "If so, what kind of review is it (app review, verification, security assessment or partner programme), and how long does it usually take?", confirm_with: REVIEW_PAGE },
+  stages: { field: "stages", question: "What are the steps to register an OAuth app and connect a first account?", confirm_with: "the provider's OAuth app registration guide" },
+};
+
+/**
+ * Final grading gate, after the support check and the verifier (either can downgrade the gate's evidence).
+ * Graded only when required_for_production and kind are both sourced (cited, supported, re-verified) and setup was
+ * extracted; or when grade E is backed (closed, from a fetched page). Otherwise: not graded, with what's unknown.
+ */
+export function gradeGate(g: Guide, setupOk: boolean): { notGraded: string | null; unknowns: Unknown[] } {
+  const r = g.review;
+  if (r.kind.value === "closed" && !/NOT BACKED/.test(r.kind.evidence.note ?? "")) return { notGraded: null, unknowns: [] };
+  const unknowns: Unknown[] = [];
+  if (r.required_for_production.evidence.kind !== "sourced") unknowns.push(UNKNOWN_TEXT["review.required_for_production"]!);
+  if (r.kind.evidence.kind !== "sourced") unknowns.push(UNKNOWN_TEXT["review.kind"]!);
+  if (unknowns.length) return { notGraded: NOT_GRADED_REVIEW, unknowns: setupOk ? unknowns : [...unknowns, UNKNOWN_TEXT.stages!] };
+  if (!setupOk) return { notGraded: NOT_GRADED_SETUP, unknowns: [UNKNOWN_TEXT.stages!] };
+  return { notGraded: null, unknowns: [] };
+}
+
+/** Email to the provider asking exactly the unknown questions (code-written; the model doesn't draft it). */
+export function unknownsEmail(app: string, unknowns: Unknown[]): string {
+  return [
+    `Subject: OAuth app requirements for ${app}`,
+    "",
+    `Hello ${app} developer support,`,
+    "",
+    `We're building an integration that connects to ${app} through OAuth on behalf of our users, and we couldn't find the answer to these in your public documentation:`,
+    "",
+    ...unknowns.map((u, i) => `${i + 1}. ${u.question}`),
+    "",
+    "A link to the page that documents this would be ideal.",
+    "",
+    "Thank you,",
+  ].join("\n");
+}
+
 export type Built = {
   draft: Draft;
   /** null when the grade can be computed; otherwise why not (the UI shows it instead of a grade). */
@@ -176,7 +218,14 @@ export function buildDraft(out: Partial<SectionOut>, failed: FailedSection[], ci
   const placeholder = (s: SectionName, has: boolean): EvIn =>
     has ? { kind: "uncertain", source_url: null, quote: null, note: NO_SOURCED_INFO } : failedEv(s);
 
-  const { setup, scopes, review_gate: gate, review_details: det, limits } = out;
+  const { setup, scopes, review_gate: rawGate, review_details: det, limits } = out;
+  // Review gate counts only when cited from a fetched page: uncertain or uncited answers are treated as unknown (null).
+  const cited = <T,>(f: { value: T | null } & FlatEv): { value: T | null } & FlatEv => {
+    if (f.value === null) return f;
+    if (f.evidence_kind === "sourced" && f.cite_ids.length && cite(f.cite_ids).ok) return f;
+    return { ...f, value: null, note: `not cited from a fetched page (model said ${String(f.value)})${f.note ? `; ${f.note}` : ""}` };
+  };
+  const gate = rawGate && { required_for_production: cited(rawGate.required_for_production), kind: cited(rawGate.kind) };
   let notGraded: string | null = null;
   if (!gate || gate.required_for_production.value === null || gate.kind.value === null) notGraded = NOT_GRADED_REVIEW;
   else if (!setup) notGraded = NOT_GRADED_SETUP;
