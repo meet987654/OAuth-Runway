@@ -10,7 +10,7 @@ import { Guide } from "../schema";
 import { checkComposio } from "./composio";
 import { extractPassages, MAX_DOC_PAGES, numberPassages, officialDomains, pickPages, resolveCites, searchQueries, sectionSources, type Passage } from "./discover";
 import {
-  buildDraft, draftToGuide, EvidenceMapper, gradeGate, NOT_GRADED_REVIEW, unknownsEmail, ResolveSchema, SECTIONS, slugify,
+  buildDraft, draftToGuide, EvidenceMapper, gradeGate, listingGate, NOT_GRADED_REVIEW, UNKNOWN_TEXT, unknownsEmail, ResolveSchema, SECTIONS, slugify,
   type Downgrade, type FailedSection, type MapContext, type Resolution, type SectionName, type SectionOut,
 } from "./draft";
 import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm } from "./llm";
@@ -391,15 +391,24 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
 
   // ---------------- grade (never from placeholders or uncited review answers)
   const gate = gradeGate(guide, !!out.setup);
+  // Setup is "known" only if at least one setup step is tested or sourced: a range on unsourced stages would be a guess.
+  const setupKnown = !!out.setup && guide.stages.some((s) => s.steps.some((st) => st.evidence.kind !== "uncertain"));
   if (gate.notGraded) {
     guide.not_graded = gate.notGraded;
-    guide.unknowns = gate.unknowns;
-    guide.provider_email_draft = unknownsEmail(guide.app_name, gate.unknowns);
-    // Review unknown but setup known: show bounds instead of only "Not graded".
-    // Only with setup known: a range built on placeholder stages would be a guess.
-    if (gate.notGraded === NOT_GRADED_REVIEW && out.setup) guide.grade_range = gradeRange(guide);
+    const unknowns = [...gate.unknowns];
+    if (gate.notGraded === NOT_GRADED_REVIEW && setupKnown) guide.grade_range = gradeRange(guide);
+    else if (!unknowns.some((u) => u.field === "stages")) unknowns.push(UNKNOWN_TEXT.stages!);
+    guide.unknowns = unknowns;
+    guide.provider_email_draft = unknownsEmail(guide.app_name, unknowns);
     stopped ??= gate.notGraded;
-    emit("grade", "info", `unknown: ${gate.unknowns.map((u) => `${u.field} (confirm with ${u.confirm_with})`).join("; ")}`);
+    emit("grade", "info", `unknown: ${unknowns.map((u) => `${u.field} (confirm with ${u.confirm_with})`).join("; ")}`);
+  } else {
+    const listing = listingGate(guide);
+    if (listing.length) {
+      guide.unknowns = listing;
+      guide.provider_email_draft = unknownsEmail(guide.app_name, listing);
+      emit("grade", "info", `review cited for Marketplace listing only; unknown: ${listing.map((u) => u.field).join("; ")}`);
+    }
   }
   if (stopped) guide.partial = true;
   const grade = guide.not_graded ? undefined : computeGrade(guide);

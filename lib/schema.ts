@@ -19,6 +19,8 @@ export const Evidence = z
     verified: z.boolean().optional(),
     note: z.string().optional(),
     estimate: z.boolean().optional(),
+    /** The support check found the quote doesn't back the claim: the value never feeds the grade or its reason. */
+    unsupported: z.boolean().optional(),
   })
   .superRefine((e, ctx) => {
     if (e.kind === "sourced") {
@@ -123,6 +125,8 @@ export const Guide = z
     security_assessment: claim(z.boolean()),
     paid_tier_required: claim(z.boolean()),
     test_mode_user_cap: claim(z.number().int().min(0).nullable()),
+    /** "listing" when the cited review only covers Marketplace listing (unlisted/private apps unknown). */
+    applies_to: z.enum(["production", "listing"]).optional(),
   }),
   blockers: z.array(z.object({ symptom: z.string(), cause: z.string(), fix: z.string(), evidence: Evidence })),
   agent_checks: z.array(z.object({ check: z.string(), result: z.string(), evidence: Evidence })),

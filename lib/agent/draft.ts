@@ -130,11 +130,28 @@ export const NOT_GRADED_SETUP = "Not graded: setup steps unknown";
 
 export type Unknown = { field: string; question: string; confirm_with: string };
 const REVIEW_PAGE = "the provider's app review / marketplace publishing policy page in its developer docs";
-const UNKNOWN_TEXT: Record<string, Unknown> = {
+export const UNKNOWN_TEXT: Record<string, Unknown> = {
   "review.required_for_production": { field: "review.required_for_production", question: "Is an app review, approval or marketplace listing required before users outside our own account can authorize our OAuth app?", confirm_with: REVIEW_PAGE },
   "review.kind": { field: "review.kind", question: "If so, what kind of review is it (app review, verification, security assessment or partner programme), and how long does it usually take?", confirm_with: REVIEW_PAGE },
   stages: { field: "stages", question: "What are the steps to register an OAuth app and connect a first account?", confirm_with: "the provider's OAuth app registration guide" },
+  "review.unlisted": { field: "review.applies_to", question: "Your docs say apps are reviewed before Marketplace listing. Do unlisted or private apps (not published to the Marketplace) also need review before users outside our own account can authorize them?", confirm_with: REVIEW_PAGE },
 };
+
+/** The cited gate sentence only talks about listing/publishing, not about who can authorize an unlisted app. */
+export function listingOnlyQuote(quote: string | undefined): boolean {
+  if (!quote) return false;
+  return /\b(list(ing|ed)?|publish(ing|ed)?)\b/i.test(quote) && !/\b(install|authori[sz]|connect|production|private|unlisted|any user|other users|outside)/i.test(quote);
+}
+
+/** Graded guide whose gate quote only covers listing: mark it, and ask about unlisted apps. */
+export function listingGate(g: Guide): Unknown[] {
+  const r = g.review;
+  if (!r.required_for_production.value || r.kind.value === "closed" || r.kind.value === "none") return [];
+  const quotes = [r.required_for_production.evidence.quote, r.kind.evidence.quote];
+  if (!quotes.some((q) => q) || !quotes.every((q) => !q || listingOnlyQuote(q))) return [];
+  r.applies_to = "listing";
+  return [UNKNOWN_TEXT["review.unlisted"]!];
+}
 
 /**
  * Final grading gate, after the support check and the verifier (either can downgrade the gate's evidence).

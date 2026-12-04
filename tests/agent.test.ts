@@ -7,20 +7,20 @@ import { ModelOutputError, ModelRateLimitError, type Llm, type ParseParams } fro
 import { safeFetch, type Transport, type TransportRequest } from "@/lib/agent/net";
 import { FAILED_MESSAGE, NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
 import { NO_SOURCED_INFO, NOT_GRADED_REVIEW, NOT_GRADED_SETUP } from "@/lib/agent/draft";
-import { NOT_SUPPORTED, SupportSchema } from "@/lib/agent/support";
+import { NOT_SUPPORTED, SupportSchema, quoteDurations, waitSupported } from "@/lib/agent/support";
 import { cleanText } from "@/lib/text";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
 import { QUOTE_NOT_FOUND, verifyGuide } from "@/lib/agent/verify";
 import { resultHeadline } from "@/lib/ui/result";
-import { gradeRange } from "@/lib/grade";
+import { computeGrade, gradeRange } from "@/lib/grade";
 
 // ---------------------------------------------------------------- fakes
 
 const DOCS = "https://developers.acme.test/oauth";
 const REVIEW = "https://developers.acme.test/review";
-const DOCS_HTML = `<html><body><h1>OAuth</h1><p>Create an app in the Acme developer console to get a client ID.</p><p>Public apps must pass App Review before other workspaces can install them.</p><p>Requested scopes are shown on the consent screen.</p><p>Payment facility is not available in your region yet.</p></body></html>`;
+const DOCS_HTML = `<html><body><h1>OAuth</h1><p>Create an app in the Acme developer console to get a client ID.</p><p>Public apps must pass App Review before other workspaces can install them.</p><p>Requested scopes are shown on the consent screen.</p><p>Payment facility is not available in your region yet.</p><p>This process usually takes around two weeks.</p><p>Before listing, an application undergoes a complete review to ensure the integrity, validity, and functionality of the application.</p></body></html>`;
 
 function fakeFetcher(pages: Record<string, { status?: number; body: string; type?: string }>) {
   const calls: string[] = [];
@@ -38,7 +38,8 @@ const resolution = (over: Partial<Resolution> = {}): Resolution => ({
   developer_console_url: null, docs_hosts: [], review_hosts: [], official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
 });
 
-// Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen, P1.S5 payment/region.
+// Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen, P1.S5 payment/region,
+// P1.S6 "around two weeks", P1.S7 "Before listing, … complete review …" (Zoho's wording).
 const cites = (...ids: string[]) => ({ evidence_kind: "sourced" as const, cite_ids: ids, note: null });
 const unc = (note: string, ...ids: string[]) => ({ evidence_kind: "uncertain" as const, cite_ids: ids, note });
 const REG_QUOTE = "Create an app in the Acme developer console to get a client ID.";
@@ -582,6 +583,102 @@ describe("support check", () => {
     expect(out2.trace.support_check).toMatchObject({ checked: 0, downgraded: 0 });
     expect(out2.trace.support_check!.unchecked).toBeGreaterThan(0);
     expect(out.trace.support_check!.unchecked).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- rejected claims never feed the grade
+
+describe("support-check rejections and the grader", () => {
+  // Zoho-like: cited app review, production stage with a 14-day wait cited to "around two weeks".
+  const zohoDetails = (waitCite: string) => ({
+    ...sections().review_details,
+    stages: [{ key: "review", title: "Marketplace review", who: "provider", optional: false, hours_lo: 2, hours_hi: 4, wait: { days_lo: 14, days_hi: 14, max_only: false, ...cites(waitCite) } }],
+  });
+
+  it("a downgraded wait never reaches the grade reason or the clocks", async () => {
+    // P1.S5 is the payment sentence: the model rejects it as support for a 14-day wait.
+    const f = fakeLlm({ sections: { review_details: [zohoDetails("P1.S5")] }, support: (x) => (/takes 14 days/.test(x.claim) ? { supports: false, reason: "quote is about payments" } : { supports: true, reason: "ok" }) });
+    const out = await run(f.llm);
+    const st = out.guide!.stages.find((s) => s.title === "Marketplace review")!;
+    expect(st.wait_days.evidence).toMatchObject({ kind: "uncertain", unsupported: true });
+    expect(out.grade!.reason).not.toMatch(/2 weeks|14 days/);
+    expect(out.grade!.reason).toMatch(/wait not stated|no stated wait/);
+    expect(out.grade!.time_to_production.approval_wait_label).not.toMatch(/2 weeks/);
+  });
+
+  it("a scope whose review claim was rejected doesn't drive the grade", async () => {
+    const g = structuredClone(await run(fakeLlm().llm)).guide!;
+    const sc = { name: "admin:all", tier: "restricted" as const, triggers_review: { value: true, evidence: { kind: "uncertain" as const, unsupported: true, note: "x" } } };
+    g.scopes = [sc as never];
+    expect(computeGrade(g).drivers.some((d) => /admin:all/.test(d.reason))).toBe(false);
+    g.scopes[0]!.triggers_review.evidence = { kind: "uncertain", note: "x" };
+    expect(computeGrade(g).drivers.some((d) => /admin:all/.test(d.reason))).toBe(true);
+  });
+});
+
+describe("support check: approximate wording for numbers", () => {
+  it("'around two weeks' supports 14 days; 'up to 10 weeks' supports up_to 70 (in code, no model call)", () => {
+    expect(quoteDurations("This process usually takes around two weeks.")).toEqual([{ lo: 14, hi: 14, upTo: false }]);
+    expect(waitSupported([14, 14], "This process usually takes around two weeks.")).toBe(true);
+    expect(waitSupported({ up_to: 70 }, "Review can take up to 10 weeks.")).toBe(true);
+    expect(waitSupported([14, 28], "It usually takes 2-4 weeks.")).toBe(true);
+    expect(waitSupported([5, 7], "within 5 business days")).toBe(true);
+    // mismatches are not settled in code: the model decides
+    expect(waitSupported([2, 4], "It usually takes 2-4 weeks.")).toBeNull();
+    expect(waitSupported([3, 3], "around two weeks")).toBeNull();
+  });
+
+  it("a 14-day wait cited to 'around two weeks' stays sourced and never goes to the model", async () => {
+    const f = fakeLlm({
+      sections: { review_details: [{ ...sections().review_details, stages: [{ key: "review", title: "Marketplace review", who: "provider", optional: false, hours_lo: 2, hours_hi: 4, wait: { days_lo: 14, days_hi: 14, max_only: false, ...cites("P1.S6") } }] }] },
+      support: (x) => (/takes 14 days/.test(x.claim) ? { supports: false, reason: "says two weeks, not 14 days" } : { supports: true, reason: "ok" }),
+    });
+    const out = await run(f.llm);
+    expect(out.guide!.stages.find((s) => s.title === "Marketplace review")!.wait_days.evidence).toMatchObject({ kind: "sourced", verified: true });
+    expect(f.supportSeen.some((x) => /takes 14 days/.test(x.claim))).toBe(false);
+    expect(out.grade!.reason).toMatch(/2 weeks/);
+  });
+
+  it("the model prompt states the approximate-number rule", async () => {
+    let system = "";
+    const f = fakeLlm({ onCall: (p) => { if (p.schema === (SupportSchema as unknown)) system = p.system; } });
+    await run(f.llm);
+    expect(system).toMatch(/"around two weeks" supports 14 days; "up to 10 weeks" supports up to 70 days/);
+  });
+});
+
+describe("review cited for listing only", () => {
+  const listingGate = { required_for_production: { value: true, ...cites("P1.S7") }, kind: { value: "app_review" as const, ...cites("P1.S7") } };
+
+  it("Zoho's 'Before listing, … complete review' -> reason says review before Marketplace listing; unknowns ask about unlisted apps", async () => {
+    const out = await run(fakeLlm({ sections: { review_gate: [listingGate] } }).llm);
+    expect(out.grade).toBeDefined();
+    expect(out.guide!.review.applies_to).toBe("listing");
+    expect(out.grade!.reason).toMatch(/^Review before Marketplace listing/);
+    expect(out.grade!.reason).not.toMatch(/required before production/);
+    const u = out.guide!.unknowns!;
+    expect(u.map((x) => x.field)).toEqual(["review.applies_to"]);
+    expect(u[0]!.question).toMatch(/unlisted or private apps/);
+    expect(out.guide!.provider_email_draft).toContain(u[0]!.question);
+  });
+
+  it("a gate quote about installs/production is not listing-only", async () => {
+    const out = await run(fakeLlm().llm);
+    expect(out.guide!.review.applies_to).toBeUndefined();
+    expect(out.guide!.unknowns).toBeUndefined();
+  });
+});
+
+describe("range needs sourced setup (Netflix)", () => {
+  it("setup call ok but no tested/sourced setup step -> not graded, no range, stages in unknowns", async () => {
+    const base = sections().setup;
+    const uncited = { ...base, public_third_party_oauth: { value: true, ...unc("guess") }, stages: [{ ...base.stages[0]!, steps: [{ text: "Create the app", url: DOCS, ...unc("guess") }] }] };
+    const gate = { required_for_production: { value: false, ...unc("unknown") }, kind: { value: "none" as const, ...unc("unknown") } };
+    const out = await run(fakeLlm({ sections: { setup: [uncited], review_gate: [gate] } }).llm);
+    expect(out.grade).toBeUndefined();
+    expect(out.grade_range).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.guide!.unknowns!.map((x) => x.field)).toContain("stages");
   });
 });
 

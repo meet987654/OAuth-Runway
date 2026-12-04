@@ -64,7 +64,7 @@ Every claim is `{value, evidence}`. `evidence.kind` is one of three:
 
 - **tested**: the agent observed it directly (OAuth discovery doc, authorize endpoint response, console GET). Never written by the model.
 - **sourced**: an exact quote **selected** from a fetched official page by cite id (quotes are never written by the model). It must also pass the support check and be found again by the verifier (`verified: true`).
-- **uncertain**: everything else, with a `note` that says why. For example: "unknown: …", "rejected citation (…)", "quote doesn't support the claim: …", "quote not found on re-fetch", "not cited from a fetched page (model said …)".
+- **uncertain**: everything else, with a `note` that says why. `unsupported: true` marks a claim the support check rejected; the grader ignores it. For example: "unknown: …", "rejected citation (…)", "quote doesn't support the claim: …", "quote not found on re-fetch", "not cited from a fetched page (model said …)".
 
 The rules that follow from this:
 
@@ -83,11 +83,11 @@ The rules that follow from this:
 | `stages[]` | `{id, title, steps[{text, url?, evidence}], wait_days: claim(Range \| UpTo \| null), effort_hours, …}`. Setup and production stages |
 | `requirements[]`, `gotchas[]` | `claim(string)`, sourced-only |
 | `scopes[]` | `{name, tier, triggers_review: claim(bool), …}` |
-| `review` | `required_for_production`, `kind` (none / optional_listing / light_review / app_review / verification / security_assessment / partner / closed), `security_assessment`, `paid_tier_required`, `test_mode_user_cap` (all claims) |
+| `review` | `applies_to?` (`listing` when the cited review only covers Marketplace listing), `required_for_production`, `kind` (none / optional_listing / light_review / app_review / verification / security_assessment / partner / closed), `security_assessment`, `paid_tier_required`, `test_mode_user_cap` (all claims) |
 | `blockers[]` | `{symptom, cause, fix, evidence}` |
 | `agent_checks[]` | Probe and console results (tested) |
 | `you_do[]` | Steps only the user can do (sign in, register the app) |
-| `provider_email_draft?` | When not graded: a code-written email asking exactly the unknown questions |
+| `provider_email_draft?` | With unknowns: a code-written email asking exactly the unknown questions |
 | `partial?` | Budget ran out, sections failed, or not graded |
 | `sections_failed?[]` | `{section, reason}`: content is missing, not guessed |
 | `not_graded?` | "Not graded: review requirements unknown" or "Not graded: setup steps unknown" |
@@ -118,7 +118,7 @@ The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs
 
 ## Tests
 
-200 tests in 9 files (`tests/`), all passing at commit `8005c60`. Typecheck is clean.
+208 tests in 9 files (`tests/`), all passing (see the latest commit). Typecheck is clean.
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -136,9 +136,9 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 
 ## Known limits
 
-1. **The range applies even when setup has no sourced claims.** Netflix got "A–C" even though nothing was sourced, because the setup *call* succeeded. The range should require at least one sourced setup step; otherwise show "Not graded". This is the first fix to make.
-2. **Gate quotes about *listing* pass as "required for production".** Zoho's quote says review happens "before listing". Whether unlisted, private apps also need review is a separate question. The support check accepted it. A stricter claim sentence in `support.ts` would catch this.
-3. **The support check has false negatives on unit conversions.** It rejected "14–14 days" against "around two weeks". The claim sentence should render the wait the way the page states it, or the prompt should allow equivalent units. The grade reason still says "stated wait 2 weeks" (from the stage), even though that claim was downgraded. Check how `computeGrade` treats an uncertain wait.
+1. ~~The range applied even when setup had no sourced claims (Netflix "A–C").~~ Fixed in correction 15.
+2. ~~Gate quotes about listing passed as "required for production".~~ Fixed in correction 15 (`review.applies_to = "listing"`). The detection is a keyword rule, so new phrasings may slip through.
+3. ~~The support check had false negatives on unit conversions.~~ Fixed in correction 15 (waits are checked in code). Rejected claims are now ignored by the grader (`evidence.unsupported`).
 4. **Firecrawl search 429s.** About one per run on the free tier. That query is skipped and logged, not retried.
 5. **One failed support batch** (Groq `json_validate_failed`) leaves its claims unchecked. There is no retry yet.
 6. **Resolve is not deterministic.** It returned `pipedrive.readme.io` in one Pipedrive run and not in the next, so the pages found vary from run to run.

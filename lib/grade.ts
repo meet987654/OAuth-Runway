@@ -32,6 +32,9 @@ export type GradeResult = {
 };
 
 const isUncertain = (e: Evidence) => e.kind === "uncertain";
+/** A claim the support check rejected: treated as absent by the grader (never in the grade or its reason). */
+const rejected = (e: Evidence) => e.unsupported === true;
+const waitOf = (st: Stage): Wait | null => (rejected(st.wait_days.evidence) ? null : st.wait_days.value);
 const round = (n: number) => Math.round(n * 100) / 100;
 
 const KIND_LABEL: Record<ReviewKind, string> = {
@@ -110,7 +113,7 @@ function sumWaits(stages: Stage[]) {
   let lo = 0, hi = 0, unknown = false, maxOnly = false;
   const parts: WaitPart[] = [];
   for (const st of stages) {
-    const w = st.wait_days.value;
+    const w = waitOf(st);
     if (w === null) { unknown = true; continue; }
     if (maxOf(w) > 0) parts.push({ name: st.short_name ?? st.id, wait: w });
     if (isUpTo(w)) { hi += w.up_to; if (w.up_to > 0) maxOnly = true; }
@@ -157,12 +160,15 @@ export function applicableStages(guide: Guide, scopes: Scope[]): Stage[] {
   return counted.filter((s) => !superseded.has(s.id));
 }
 
-function kindDriver(kind: ReviewKind, required: boolean, approvalWait: string): Omit<Driver, "uncertain"> | null {
+function kindDriver(kind: ReviewKind, required: boolean, approvalWait: string, listingOnly = false): Omit<Driver, "uncertain"> | null {
   if (kind === "closed") return { level: 4, reason: "Closed: invite-only or no public OAuth for third-party apps." };
   if (kind === "none") return null;
   if (!required) return { level: 1, optional: true, reason: `Self-serve; ${KIND_LABEL[kind].toLowerCase()} is optional and not needed for production.` };
   const level = kind === "optional_listing" || kind === "light_review" ? 1 : kind === "app_review" ? 2 : 3;
-  const what = level === 1 ? `Self-serve with ${KIND_LABEL[kind].toLowerCase()} before production` : `${KIND_LABEL[kind]} required before production`;
+  // The cited sentence only covers listing: say so, don't claim it gates production.
+  const what = listingOnly
+    ? `${KIND_LABEL[kind] === "App review" ? "Review" : KIND_LABEL[kind]} before Marketplace listing (unlisted apps: unconfirmed)`
+    : level === 1 ? `Self-serve with ${KIND_LABEL[kind].toLowerCase()} before production` : `${KIND_LABEL[kind]} required before production`;
   return { level, reason: `${what}; ${approvalWait}.` };
 }
 
@@ -264,18 +270,20 @@ export function computeGrade(guide: Guide, selectedScopes?: string[]): GradeResu
     : `stated wait ${waitText(aw.range, aw.maxOnly, aw.parts)}${aw.unknown ? " plus unstated stages" : ""}`;
 
   const drivers: Driver[] = [];
-  const kd = kindDriver(r.kind.value, r.required_for_production.value, approvalWait);
+  const gateRejected = rejected(r.kind.evidence) || rejected(r.required_for_production.evidence);
+  const kd = gateRejected ? null : kindDriver(r.kind.value, r.required_for_production.value, approvalWait, r.applies_to === "listing");
   if (kd) drivers.push({ ...kd, uncertain: isUncertain(r.kind.evidence) || isUncertain(r.required_for_production.evidence) });
-  if (r.security_assessment.value)
+  if (r.security_assessment.value && !rejected(r.security_assessment.evidence))
     drivers.push({ level: 3, reason: "A third-party security assessment is required.", uncertain: isUncertain(r.security_assessment.evidence) });
-  if (r.paid_tier_required.value)
+  if (r.paid_tier_required.value && !rejected(r.paid_tier_required.evidence))
     drivers.push({ level: 3, reason: "A paid plan or tier is required for API/OAuth access.", uncertain: isUncertain(r.paid_tier_required.evidence) });
   for (const s of scopes) {
+    if (rejected(s.triggers_review.evidence)) continue;
     const d = scopeDriver(s);
     if (d) drivers.push({ ...d, uncertain: isUncertain(s.triggers_review.evidence) });
   }
   for (const st of prod) {
-    const w = st.wait_days.value;
+    const w = waitOf(st);
     if (w !== null && maxOf(w) > LONG_WAIT_DAYS)
       drivers.push({ level: 3, reason: `${st.title}: stated wait ${formatStageWait(w)}, over ${LONG_WAIT_DAYS / 7} weeks.`, uncertain: isUncertain(st.wait_days.evidence) });
   }
