@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const limiter = new RateLimiter(5, 60 * 60 * 1000);
-const Body = z.object({ query: z.string().trim().min(2).max(80) });
+/** force: re-check (skip the 24 h cache and re-run the agent). */
+const Body = z.object({ query: z.string().trim().min(2).max(80), force: z.boolean().optional() });
 
 const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 
@@ -18,12 +19,12 @@ const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "body must be {query: string (2-80 chars)}" }, { status: 400 });
-  const query = parsed.data.query;
+  const { query, force = false } = parsed.data;
   const store = await getStore();
 
   // A guide finished in the last 24 h is served instantly and doesn't count against the rate limit.
   const cached = await store.findFresh({ query_key: normKey(query), app_key: normKey(query) }, Date.now() - CACHE_MS);
-  if (cached && !cached.guide.partial) {
+  if (cached && !cached.guide.partial && !force) {
     return new Response(sse({ step: "cache", status: "done", detail: `cached ${new Date(cached.created_at).toISOString()}` }) + sse({ slug: cached.slug, cached: true }), {
       headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
     });
@@ -45,8 +46,8 @@ export async function POST(req: Request) {
           store,
           searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
           scraper: firecrawlScraper(process.env.FIRECRAWL_API_KEY),
-          onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail }),
-          useCache: true,
+          onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail, ms: e.ms }),
+          useCache: !force,
         });
         if (out.status === "not_found") send({ error: out.message, not_found: true });
         else if (out.status === "failed") send({ failed: true, message: out.message, reason: out.reason });

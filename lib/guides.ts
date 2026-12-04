@@ -16,9 +16,10 @@ export async function libraryGuides(): Promise<Guide[]> {
 
 export type Found = { guide: Guide; source: "library" | "generated"; saved_at?: number };
 
-export async function findGuide(slug: string): Promise<Found | null> {
+/** generatedOnly: skip the library (re-check compares the hand-checked guide with a fresh agent run under the same slug). */
+export async function findGuide(slug: string, opts: { generatedOnly?: boolean } = {}): Promise<Found | null> {
   if (!/^[a-z0-9-]+$/.test(slug)) return null;
-  const lib = (await libraryGuides()).find((g) => g.slug === slug);
+  const lib = opts.generatedOnly ? undefined : (await libraryGuides()).find((g) => g.slug === slug);
   if (lib) return { guide: lib, source: "library" };
   const saved = await (await getStore()).getGuide(slug).catch(() => null);
   if (!saved) return null;
