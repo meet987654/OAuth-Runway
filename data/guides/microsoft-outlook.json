@@ -1,0 +1,466 @@
+{
+  "slug": "microsoft-outlook",
+  "app_name": "Microsoft Outlook (Graph)",
+  "homepage": "https://outlook.com",
+  "docs_url": "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+  "composio": {
+    "toolkit_slug": "outlook",
+    "managed_oauth": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/outlook",
+        "quote": "Composio-managed OAuth available",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Badge on the toolkit page; the toolkit is also listed under 'Composio-managed OAuth available' in the managed-auth directory (https://docs.composio.dev/toolkits/managed-auth), whose list is rendered client-side.",
+        "verified": true
+      }
+    }
+  },
+  "stages": [
+    {
+      "steps": [
+        {
+          "text": "App registrations → New registration. Pick multitenant + personal accounts.",
+          "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+            "quote": "For multitenant apps that support both organizational and personal Microsoft accounts (for example, Skype, Xbox, Live, Hotmail).",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Add a Web redirect URI (https://backend.composio.dev/api/v3/toolkits/auth/callback), create a client secret, add delegated Graph permissions.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+            "quote": "Add a redirect URI to your application",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "register",
+      "title": "Register a multitenant app in Microsoft Entra",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.25,
+          0.5
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "note": "App registration is self-serve in the portal; no wait is stated."
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "In the Composio dashboard click Create, pick the Outlook toolkit and the OAuth2 scheme.",
+          "url": "https://platform.composio.dev",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Choose the auth scheme (OAuth2, API Key, Bearer Token, etc.)",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Paste the Client ID and Client Secret, click Create Auth Config and pass the auth config ID in your session.",
+          "url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Then copy the Client ID and Client Secret back into Composio.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "composio",
+      "title": "Create a custom auth config in Composio",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "quote": "For OAuth toolkits, the dashboard shows the redirect URI to add in the provider's developer portal.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [],
+      "id": "test",
+      "title": "Connect your own Microsoft account",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.05,
+          0.1
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent",
+          "quote": "By default, all users are allowed to consent to applications for permissions that don't require administrator consent.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Join the Microsoft AI Cloud Partner Program and link the Partner One ID to the app.",
+          "url": "https://partner.microsoft.com/",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+            "quote": "The developer must have a Partner One ID for a valid Microsoft AI Cloud Partner Program account that has completed the verification process.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "publisher-verification",
+      "title": "Publisher verification (recommended)",
+      "who": "you",
+      "phase": "production",
+      "optional": true,
+      "active_hours": {
+        "value": [
+          0.5,
+          2
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": null,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+          "quote": "Developers who have already met these requirements can be verified in minutes.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Minutes only once you have a verified Cloud Partner Program account; the time to get that account verified isn't stated.",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Application permissions (no signed-in user) always need an admin of each tenant.",
+          "url": "https://learn.microsoft.com/en-us/graph/permissions-reference",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/graph/permissions-reference",
+            "quote": "Allows the app to read mail in all mailboxes without a signed-in user.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "admin-consent",
+      "title": "Customer admin grants consent",
+      "who": "provider",
+      "phase": "production",
+      "only_for_tiers": [
+        "admin"
+      ],
+      "active_hours": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Done by each customer's admin; effort not stated."
+        }
+      },
+      "wait_days": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Depends on each customer organization; not stated."
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "value": "A Microsoft Entra tenant to register the app in, with a publisher domain set (for verification).",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "The app must be registered in a Microsoft Entra tenant and have a publisher domain set.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "For publisher verification: a verified Cloud Partner Program account whose email domain matches the publisher domain.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "The domain of the email address that's used during CPP account verification must either match the publisher domain that's set for the app or be a DNS-verified custom domain that's added to the Microsoft Entra tenant.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "The publisher domain can't be *.onmicrosoft.com.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "the app's publisher domain can't be *.onmicrosoft.com to be publisher verified",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "gotchas": [
+    {
+      "value": "Unverified multitenant apps registered after Nov 8, 2020 can be blocked from user consent in other tenants.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "Beginning November 2020, if risk-based step-up consent is enabled, users can't consent to most newly registered multitenant apps that aren't publisher verified.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Tenants can restrict user consent to verified publishers only.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent",
+        "quote": "Allow limited user consent only for apps from verified publishers and apps that are registered in your tenant, and only for permissions that you classify as low impact .",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Refresh tokens last 90 days (24 hours for SPA redirect URIs).",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens",
+        "quote": "24 hours for single-page applications.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "PKCE (S256) is supported in the auth code flow.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow",
+        "quote": "&code_challenge_method=S256",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Shown in Microsoft's sample authorize request.",
+        "verified": true
+      }
+    },
+    {
+      "value": "Publisher verification is free.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "Microsoft doesn't charge developers for publisher verification.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "scopes": [
+    {
+      "name": "User.Read (delegated)",
+      "purpose": "Sign in and read profile",
+      "tier": "basic",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/configure-user-consent",
+          "quote": "By default, all users are allowed to consent to applications for permissions that don't require administrator consent.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "name": "Mail.Read (delegated)",
+      "purpose": "Read the signed-in user's mail",
+      "tier": "basic",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/graph/permissions-reference",
+          "quote": "The Mail.Read delegated permission is available for consent in personal Microsoft accounts.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Graph lists AdminConsentRequired: No for the delegated permission.",
+          "verified": true
+        }
+      }
+    },
+    {
+      "name": "Mail.Send (delegated)",
+      "purpose": "Send mail as the signed-in user",
+      "tier": "basic",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/graph/permissions-reference",
+          "quote": "The Mail.Send delegated permission is available for consent in personal Microsoft accounts.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Graph lists AdminConsentRequired: No for the delegated permission.",
+          "verified": true
+        }
+      }
+    },
+    {
+      "name": "Mail.Read (application)",
+      "purpose": "Read all mailboxes with no signed-in user",
+      "tier": "admin",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/graph/permissions-reference",
+          "quote": "Allows the app to read mail in all mailboxes without a signed-in user.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Graph lists AdminConsentRequired: Yes. Needs each tenant's admin, not a Microsoft review.",
+          "verified": true
+        }
+      }
+    }
+  ],
+  "review": {
+    "required_for_production": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "Developers who have already met these requirements can be verified in minutes.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Publisher verification isn't mandatory, but many tenants only allow user consent to verified publishers.",
+        "verified": true
+      }
+    },
+    "kind": {
+      "value": "light_review",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "Verifying an app includes using a Microsoft AI Cloud Partner Program (CPP), formerly known as Microsoft Partner Network (MPN), account that's been verified and associating the verified PartnerID with an app registration.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "security_assessment": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "No security assessment is required for Graph mail permissions in the pages checked. Microsoft 365 Certification exists but is voluntary; not verified here."
+      }
+    },
+    "paid_tier_required": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "No license is required to become a verified publisher.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "test_mode_user_cap": {
+      "value": null,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "Entra apps have no test mode or user cap in the docs checked; absence not explicitly stated."
+      }
+    }
+  },
+  "blockers": [
+    {
+      "symptom": "Work users see 'Need admin approval' when connecting.",
+      "cause": "The tenant blocks user consent for unverified publishers, or you request an admin-consent permission.",
+      "fix": "Complete publisher verification and request only delegated permissions; otherwise ask the tenant admin to grant consent.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/entra/identity-platform/publisher-verification-overview",
+        "quote": "Organization admins can configure user consent policies that include publisher verification status as primary policy criteria.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "agent_checks": [],
+  "you_do": [
+    {
+      "step": "Register the app",
+      "url": "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+    },
+    {
+      "step": "Create a custom auth config with the client ID and secret",
+      "url": "https://platform.composio.dev"
+    },
+    {
+      "step": "Join the Cloud Partner Program for publisher verification",
+      "url": "https://partner.microsoft.com/"
+    }
+  ],
+  "provider_email_draft": "Subject: Cloud Partner Program account verification time\n\nHi Partner Center support,\n\nWe're enrolling in the Microsoft AI Cloud Partner Program to publisher-verify a multitenant Entra app. How long does account verification typically take today, and what documents usually slow it down?\n\nThanks,\n<your name>",
+  "generated": {
+    "by": "library",
+    "at": "2026-12-04T12:00:00Z"
+  }
+}

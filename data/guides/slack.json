@@ -1,0 +1,446 @@
+{
+  "slug": "slack",
+  "app_name": "Slack",
+  "homepage": "https://slack.com",
+  "docs_url": "https://docs.slack.dev/authentication/installing-with-oauth",
+  "composio": {
+    "toolkit_slug": "slack",
+    "managed_oauth": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/managed-auth",
+        "quote": "Slack is the one toolkit with two Composio managed apps. You don't register anything with Slack for either one.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  },
+  "stages": [
+    {
+      "steps": [
+        {
+          "text": "Create New App at api.slack.com/apps and pick a development workspace.",
+          "url": "https://api.slack.com/apps",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.slack.dev/authentication/using-token-rotation",
+            "quote": "Enter your App Name and select the workspace where you'll play around and build your app.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "OAuth & Permissions: add bot/user scopes and the redirect URL https://backend.composio.dev/api/v3/toolkits/auth/callback.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.slack.dev/authentication/installing-with-oauth",
+            "quote": "Send the redirect_uri in this step.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "register",
+      "title": "Create a Slack app",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.slack.dev/authentication/using-token-rotation",
+          "quote": "no matter what workspace you select, you'll still be able to distribute your app to other workspaces if you choose.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "In the Composio dashboard click Create, pick the Slack toolkit and the OAuth2 scheme.",
+          "url": "https://platform.composio.dev",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Choose the auth scheme (OAuth2, API Key, Bearer Token, etc.)",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Paste the Client ID and Client Secret, click Create Auth Config and pass the auth config ID in your session.",
+          "url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Then copy the Client ID and Client Secret back into Composio.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "composio",
+      "title": "Create a custom auth config in Composio",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "quote": "For OAuth toolkits, the dashboard shows the redirect URI to add in the provider's developer portal.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [],
+      "id": "test",
+      "title": "Install to your own workspace",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.05,
+          0.1
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Installing to your own development workspace needs no approval; not explicitly stated."
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Manage Distribution → complete the checklist → Activate Public Distribution.",
+          "url": "https://api.slack.com/apps",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.slack.dev/distribution",
+            "quote": "Ensure all items in the supplied checklist are completed.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "distribute",
+      "title": "Activate public distribution (unlisted)",
+      "who": "you",
+      "phase": "production",
+      "active_hours": {
+        "value": [
+          0.25,
+          0.5
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.slack.dev/distribution",
+          "quote": "Click Activate Public Distribution .",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Submit with a video of install, OAuth, set-up, use and uninstall.",
+          "url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+            "quote": "A short video demo is required for new submissions and for updates that add functionality or scopes.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "marketplace-preliminary",
+      "title": "Slack Marketplace preliminary review",
+      "who": "provider",
+      "phase": "production",
+      "active_hours": {
+        "value": [
+          4,
+          12
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": {
+          "up_to": 14
+        },
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+          "quote": "the preliminary part of the review takes up to 10 business days to receive feedback",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Maximum only: 'up to 10 business days' (14 calendar days) per round of feedback. Slack says this step repeats until requirements are met.",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Your place in the queue resets each time you resubmit.",
+          "url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+            "quote": "During this part of the review, your place in the queue is reset each time you resubmit.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "marketplace-functional",
+      "title": "Slack Marketplace functional review",
+      "who": "provider",
+      "phase": "production",
+      "active_hours": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Effort responding to functional-review feedback isn't stated."
+        }
+      },
+      "wait_days": {
+        "value": {
+          "up_to": 70
+        },
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+          "quote": "the functional review takes up to 10 weeks for new submissions",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Maximum only: 'up to 10 weeks' for a new app (6 weeks for published apps resubmitting changes).",
+          "verified": true
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "value": "A redirect URL that matches the one configured on the app.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/authentication/installing-with-oauth",
+        "quote": "If you sent a redirect_uri field in the first step, you must send that same field with the same value in this step.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Marketplace listing for commercial distribution.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "The updated terms confirm that the Slack Marketplace is the only appropriate channel for commercially distributing apps built with Slack APIs",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "gotchas": [
+    {
+      "value": "Unlisted (non-Marketplace) commercial apps are limited to 1 request/minute and 15 objects on conversations.history.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "The conversations.history API method rate limit for commercially distributed apps created after May 29, 2025 , and for net new installations of existing apps, will be limited to 1 request per minute, unless they are approved for the Slack Marketplace.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Same limit on conversations.replies.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "The conversations.replies API method rate limit for commercially distributed apps created after May 29, 2025 , and for net new installations of existing apps, will be limited to 1 request per minute, unless they are approved for the Slack Marketplace.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Access tokens never expire unless you enable token rotation (then 12 hours).",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/authentication/using-token-rotation",
+        "quote": "Without token rotation, the access token never expires. With token rotation, it expires every 12 hours.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Slack recommends at most 1 request per second per method.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/apis/web-api/rate-limits",
+        "quote": "we do recommend you design your apps with a limit of 1 request per second for any given API call",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Composio's Standard managed app is Slack-approved but doesn't receive the four message triggers; Legacy does but has lower limits.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/managed-auth",
+        "quote": "Use Standard unless your product reacts to new Slack messages. Pick Legacy when you need one of these four triggers and your traffic fits under the lower limits.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Scope or redirect changes on a listed app don't work until re-reviewed; keep a staging app.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide",
+        "quote": "any updates you make in your app that may be affected by your Slack app configuration (such as scope changes or updated redirect URIs) will not work until you have submitted and published the changes.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "scopes": [],
+  "review": {
+    "required_for_production": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "The updated terms confirm that the Slack Marketplace is the only appropriate channel for commercially distributing apps built with Slack APIs",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "kind": {
+      "value": "app_review",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/distribution",
+        "quote": "Unlike unlisted distributed apps, apps listed in the Slack Marketplace are reviewed against our requirements & guidelines to ensure a quality experience for end users.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "security_assessment": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "Slack says it performs a security review before Marketplace publication, but it isn't a third-party assessment like Google's CASA. Modelled as part of app review."
+      }
+    },
+    "paid_tier_required": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "Slack does not charge for Marketplace inclusion",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "test_mode_user_cap": {
+      "value": null,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "Slack has no test-mode user cap in the docs checked; absence not explicitly stated."
+      }
+    }
+  },
+  "blockers": [
+    {
+      "symptom": "Your agent can only read one page of channel history per minute.",
+      "cause": "Your app is commercially distributed but not approved for the Slack Marketplace.",
+      "fix": "Use Composio's Standard managed app (Slack-approved) or get your own app listed.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.slack.dev/changelog/2025/05/29/rate-limit-changes-for-non-marketplace-apps",
+        "quote": "will be limited to 1 request per minute, unless they are approved for the Slack Marketplace.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "agent_checks": [],
+  "you_do": [
+    {
+      "step": "Create the Slack app",
+      "url": "https://api.slack.com/apps"
+    },
+    {
+      "step": "Create a custom auth config with the Client ID and secret",
+      "url": "https://platform.composio.dev"
+    },
+    {
+      "step": "Submit to the Slack Marketplace",
+      "url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide"
+    }
+  ],
+  "provider_email_draft": "Subject: Expected Marketplace review time for a new app\n\nHi Slack Marketplace team,\n\nWe're preparing a new Slack app for Marketplace submission. Your review guide says the preliminary review takes up to 10 business days and the functional review up to 10 weeks. Could you share a typical (median) total time for new submissions at the moment, and anything that commonly delays review?\n\nThanks,\n<your name>",
+  "generated": {
+    "by": "library",
+    "at": "2026-12-04T12:00:00Z"
+  }
+}

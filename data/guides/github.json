@@ -1,0 +1,374 @@
+{
+  "slug": "github",
+  "app_name": "GitHub",
+  "homepage": "https://github.com",
+  "docs_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps",
+  "composio": {
+    "toolkit_slug": "github",
+    "managed_oauth": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/github",
+        "quote": "Composio-managed OAuth available",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Badge on the toolkit page; the toolkit is also listed under 'Composio-managed OAuth available' in the managed-auth directory (https://docs.composio.dev/toolkits/managed-auth), whose list is rendered client-side.",
+        "verified": true
+      }
+    }
+  },
+  "stages": [
+    {
+      "steps": [
+        {
+          "text": "Settings → Developer settings → New OAuth App.",
+          "url": "https://github.com/settings/applications/new",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+            "quote": "Click New OAuth App .",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Set the Authorization callback URL to Composio's callback (https://backend.composio.dev/api/v3/toolkits/auth/callback).",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+            "quote": "In \"Authorization callback URL\", type the callback URL of your app.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Generate a client secret and copy the Client ID.",
+          "evidence": {
+            "kind": "uncertain",
+            "note": "Secret generation step not quoted; shown on the app settings page after registration."
+          }
+        }
+      ],
+      "id": "register",
+      "title": "Register an OAuth app",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+          "quote": "You can create and register an OAuth app under your personal account or under any organization you have administrative access to.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "In the Composio dashboard click Create, pick the GitHub toolkit and the OAuth2 scheme.",
+          "url": "https://platform.composio.dev",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Choose the auth scheme (OAuth2, API Key, Bearer Token, etc.)",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Paste the Client ID and Client Secret, click Create Auth Config and pass the auth config ID in your session.",
+          "url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Then copy the Client ID and Client Secret back into Composio.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "composio",
+      "title": "Create a custom auth config in Composio",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "quote": "For OAuth toolkits, the dashboard shows the redirect URI to add in the provider's developer portal.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Open a Connect Link from your Composio session and authorize with your own account.",
+          "evidence": {
+            "kind": "uncertain",
+            "note": "Composio-side step; not a provider claim."
+          }
+        }
+      ],
+      "id": "test",
+      "title": "Connect your own GitHub account",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.05,
+          0.1
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+          "quote": "You can create and register an OAuth app under your personal account or under any organization you have administrative access to.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Listing is optional; users can authorize your app without it.",
+          "url": "https://docs.github.com/en/apps/github-marketplace/github-marketplace-overview/about-github-marketplace-for-apps",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.github.com/en/apps/github-marketplace/github-marketplace-overview/about-github-marketplace-for-apps",
+            "quote": "Anyone can share their apps with other users for free on GitHub Marketplace but only apps owned by organizations can sell their app.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "marketplace",
+      "title": "List on GitHub Marketplace (optional)",
+      "who": "you",
+      "phase": "production",
+      "optional": true,
+      "active_hours": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Not needed to let users connect; effort not stated."
+        }
+      },
+      "wait_days": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "GitHub doesn't state a Marketplace review time on the pages checked."
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "value": "A GitHub account (personal, or admin access to the organization that will own the app).",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+        "quote": "You can create and register an OAuth app under your personal account or under any organization you have administrative access to.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "A callback URL; an OAuth app accepts up to 10.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+        "quote": "You can enter up to 10 callback URLs.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "gotchas": [
+    {
+      "value": "GitHub recommends GitHub Apps over OAuth apps (fine-grained permissions, short-lived tokens). Composio's GitHub toolkit uses OAuth2.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps",
+        "quote": "In general, GitHub Apps are preferred over OAuth apps. GitHub Apps use fine-grained permissions, give the user more control over which repositories the app can access, and use short-lived tokens.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "OAuth app tokens don't expire by default; you can opt into 8-hour tokens with refresh tokens.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps",
+        "quote": "OAuth app tokens re long-lived by default.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Typo 're' is on GitHub's page; quoted verbatim.",
+        "verified": true
+      }
+    },
+    {
+      "value": "With expiring tokens enabled: access token 8 hours, refresh token 6 months without use.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps",
+        "quote": "The access token expires after eight hours, and the refresh token expires after six months without use.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "The authorization code expires after 10 minutes.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps",
+        "quote": "The temporary code will expire after 10 minutes.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "PKCE is supported, S256 only.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps",
+        "quote": "Must be S256 - the plain code challenge method is not supported.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Rate limit is the user's own 5,000 requests/hour, shared with their other apps and tokens.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+        "quote": "This rate limit is combined with any requests that another GitHub App or OAuth app makes on that user's behalf and any requests that the user makes with a personal access token.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Organizations with OAuth app access restrictions block your app until an org owner approves it.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions",
+        "quote": "When OAuth app access restrictions are enabled, organization members and outside collaborators cannot authorize OAuth app access to organization resources.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "scopes": [],
+  "review": {
+    "required_for_production": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "inferred: no review step exists in the registration docs"
+      }
+    },
+    "kind": {
+      "value": "none",
+      "evidence": {
+        "kind": "uncertain",
+        "note": "inferred: no review step exists in the registration docs"
+      }
+    },
+    "security_assessment": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "No official page mentions a security assessment for OAuth apps; absence not explicitly stated."
+      }
+    },
+    "paid_tier_required": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
+        "quote": "You can create and register an OAuth app under your personal account or under any organization you have administrative access to.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "test_mode_user_cap": {
+      "value": null,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "GitHub OAuth apps have no test mode or user cap in the docs checked; absence not explicitly stated."
+      }
+    }
+  },
+  "blockers": [
+    {
+      "symptom": "A user's org repos are missing after they connect.",
+      "cause": "The org has OAuth app access restrictions enabled.",
+      "fix": "Ask the user to request org approval for your app from the authorization screen, or an org owner to approve it in org settings.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.github.com/en/organizations/managing-oauth-access-to-your-organizations-data/about-oauth-app-access-restrictions",
+        "quote": "Users can request owner approval for OAuth apps they'd like to use, and organization owners receive a notification of pending requests.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "agent_checks": [],
+  "you_do": [
+    {
+      "step": "Register the OAuth app",
+      "url": "https://github.com/settings/applications/new"
+    },
+    {
+      "step": "Create a custom auth config with the Client ID and secret",
+      "url": "https://platform.composio.dev"
+    }
+  ],
+  "generated": {
+    "by": "library",
+    "at": "2026-12-04T12:00:00Z"
+  }
+}

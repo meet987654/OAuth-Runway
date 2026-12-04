@@ -1,0 +1,366 @@
+{
+  "slug": "notion",
+  "app_name": "Notion",
+  "homepage": "https://www.notion.com",
+  "docs_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+  "composio": {
+    "toolkit_slug": "notion",
+    "managed_oauth": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/notion",
+        "quote": "Composio-managed OAuth available",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Badge on the toolkit page; the toolkit is also listed under 'Composio-managed OAuth available' in the managed-auth directory (https://docs.composio.dev/toolkits/managed-auth), whose list is rendered client-side.",
+        "verified": true
+      }
+    }
+  },
+  "stages": [
+    {
+      "steps": [
+        {
+          "text": "Developer portal → Developer connections → New connection.",
+          "url": "https://app.notion.com/developers/connections",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+            "quote": "On the Developer connections tab, select New connection .",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Authentication method OAuth, add Composio's redirect URI (https://backend.composio.dev/api/v3/toolkits/auth/callback), set Installable in to Any workspace.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+            "quote": "Under Authentication method , choose OAuth . Add your redirect URIs , set Installable in to Any workspace , and select Create connection .",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Choose capabilities and copy the OAuth client ID and secret from the Configuration tab.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+            "quote": "Then copy your OAuth client ID and OAuth client secret from the same tab.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "register",
+      "title": "Create a public connection",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://developers.notion.com/docs/authorization",
+          "quote": "You can start authorization as soon as you configure the integration’s client credentials and redirect URI; Marketplace submission or review is not required.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "In the Composio dashboard click Create, pick the Notion toolkit and the OAuth2 scheme.",
+          "url": "https://platform.composio.dev",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Choose the auth scheme (OAuth2, API Key, Bearer Token, etc.)",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Paste the Client ID and Client Secret, click Create Auth Config and pass the auth config ID in your session.",
+          "url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Then copy the Client ID and Client Secret back into Composio.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "composio",
+      "title": "Create a custom auth config in Composio",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "quote": "For OAuth toolkits, the dashboard shows the redirect URI to add in the provider's developer portal.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Authorize through a Composio Connect Link and pick pages in Notion's page picker.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+            "quote": "The user selects which pages to grant the connection access to using the page picker.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "test",
+      "title": "Connect your own workspace",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.05,
+          0.1
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://developers.notion.com/docs/authorization",
+          "quote": "You can start authorization as soon as you configure the integration’s client credentials and redirect URI; Marketplace submission or review is not required.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Only needed to be listed; not needed for users to connect.",
+          "url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+            "quote": "Public connections must undergo a Notion security review before being listed on the Marketplace . You can create and use a public connection without listing it.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "marketplace",
+      "title": "List on the Notion Marketplace (optional, security review)",
+      "who": "provider",
+      "phase": "production",
+      "optional": true,
+      "active_hours": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Effort not stated."
+        }
+      },
+      "wait_days": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Notion doesn't state a security review time on the pages checked."
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "value": "Installation scope 'Any workspace' (a public integration).",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "For a public integration, choose Any workspace when you create it.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Redirect URI(s) registered on the connection.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "Add your redirect URIs , set Installable in to Any workspace , and select Create connection .",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "gotchas": [
+    {
+      "value": "Installation scope can't be changed later; pick Any workspace up front.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "Installation scope is set once, at creation time, and can’t be changed afterward.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "The workspace you create the connection in becomes its permanent development workspace.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "It can’t be changed later, and the connection appears in the Developer portal only when you’re in that workspace.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Each user authorizes separately and only sees pages they picked.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "If multiple members in a workspace want to use the same OAuth integration, each user needs to complete the authorization flow individually.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Rate limits are per connection and per workspace, scaled by the workspace's plan.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/reference/request-limits",
+        "quote": "The Notion API enforces two rate limits: a per-connection limit and a per-workspace limit.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Notion issues refresh tokens; store both tokens.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/docs/authorization",
+        "quote": "The refresh_token will be used to refresh the access token, which generates a new access_token .",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "scopes": [],
+  "review": {
+    "required_for_production": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/docs/authorization",
+        "quote": "You can start authorization as soon as you configure the integration’s client credentials and redirect URI; Marketplace submission or review is not required.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "kind": {
+      "value": "optional_listing",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "This makes the integration eligible for Marketplace listing, subject to review. Listing is optional.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "security_assessment": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "You can create and use a public connection without listing it.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Notion's security review applies only to Marketplace listing.",
+        "verified": true
+      }
+    },
+    "paid_tier_required": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "No official page states a paid plan is needed to create a connection; not explicitly stated."
+      }
+    },
+    "test_mode_user_cap": {
+      "value": null,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "Notion has no test mode or user cap in the docs checked; absence not explicitly stated."
+      }
+    }
+  },
+  "blockers": [
+    {
+      "symptom": "Your agent gets 'object not found' for a page the user can see.",
+      "cause": "The page wasn't shared with the connection in the page picker.",
+      "fix": "Ask the user to re-run authorization (or use Add connections in Notion) and select that page.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://developers.notion.com/guides/connections-and-tokens/public-integrations/overview",
+        "quote": "Public connections use the OAuth page picker, where users choose which pages to grant access to during the authorization flow.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "agent_checks": [],
+  "you_do": [
+    {
+      "step": "Create the public connection",
+      "url": "https://app.notion.com/developers/connections"
+    },
+    {
+      "step": "Create a custom auth config with the client ID and secret",
+      "url": "https://platform.composio.dev"
+    }
+  ],
+  "generated": {
+    "by": "library",
+    "at": "2026-12-04T12:00:00Z"
+  }
+}

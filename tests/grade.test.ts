@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeGrade, formatDays, formatHours } from "@/lib/grade";
+import { computeGrade, formatDays, formatHours, formatWait } from "@/lib/grade";
 import { Guide } from "@/lib/schema";
 import { c, guide, scope, stage, unc } from "./fixtures";
 
@@ -25,7 +25,7 @@ describe("computeGrade", () => {
   it("A: self-serve, no review, production immediately", () => {
     const r = computeGrade(guide());
     expect(r.grade).toBe("A");
-    expect(r.reason).toMatch(/no review/);
+    expect(r.reason).toBe("Self-serve: no review step, production immediately.");
     expect(r.time_to_production.approval_wait_days).toEqual([0, 0]);
   });
 
@@ -112,7 +112,8 @@ describe("computeGrade", () => {
     const r = computeGrade(g);
     expect(r.time_to_production.approval_wait_unknown).toBe(true);
     expect(r.time_to_production.unknown).toBe(true);
-    expect(r.time_to_production.label).toMatch(/unknown/);
+    expect(r.time_to_production.label).toMatch(/unstated/);
+    expect(r.reason).toMatch(/wait not stated/);
     expect(r.time_to_first_connection.unknown).toBe(false);
   });
 
@@ -139,6 +140,74 @@ describe("computeGrade", () => {
   });
 });
 
+describe("long waits, up-to waits, supersedes", () => {
+  const review = { kind: c("app_review" as const), required_for_production: c(true) };
+
+  it("a required stage with a stated max wait over 28 days grades at least D; reason quotes the stated wait", () => {
+    const g = guide({ stages: [stage({ id: "register" }), stage({ id: "review", title: "Functional review", phase: "production", wait: { up_to: 70 } })] }, review);
+    const r = computeGrade(g);
+    expect(r.grade).toBe("D");
+    expect(r.reason).toBe("Functional review: stated wait up to 10 weeks, over 4 weeks.");
+  });
+
+  it("never says 'days' for a 10-week wait, in any driver or label", () => {
+    const g = guide({ stages: [stage({ id: "register" }), stage({ id: "review", phase: "production", wait: { up_to: 70 } })] }, review);
+    const r = computeGrade(g);
+    for (const text of [r.reason, ...r.drivers.map((d) => d.reason), r.time_to_production.label, r.time_to_production.approval_wait_label])
+      expect(text).not.toMatch(/days/);
+    expect(r.drivers.find((d) => d.level === 2)?.reason).toBe("App review required before production; stated wait up to 10 weeks.");
+  });
+
+  it("exactly 28 days does not trigger the long-wait rule", () => {
+    const g = guide({ stages: [stage({ id: "register" }), stage({ id: "review", phase: "production", wait: [20, 28] })] }, review);
+    expect(computeGrade(g).grade).toBe("C");
+  });
+
+  it("optional and scope-excluded stages never trigger the long-wait rule", () => {
+    const g = guide({ stages: [stage({ id: "register" }), stage({ id: "listing", phase: "production", optional: true, wait: { up_to: 70 } })] });
+    expect(computeGrade(g).grade).toBe("A");
+  });
+
+  it("an up-to wait has no invented minimum and is labelled 'up to'", () => {
+    const g = guide({ stages: [stage({ id: "register" }), stage({ id: "a", phase: "production", wait: { up_to: 14 } }), stage({ id: "b", phase: "production", wait: { up_to: 70 } })] }, review);
+    const r = computeGrade(g);
+    expect(r.time_to_production.approval_wait_days).toEqual([0, 84]);
+    expect(r.time_to_production.approval_wait_max_only).toBe(true);
+    expect(r.time_to_production.approval_wait_label).toBe("up to 12 weeks");
+  });
+
+  it("supersedes: when both stages count, only the superseding one is summed", () => {
+    const g = guide({
+      stages: [
+        stage({ id: "register" }),
+        stage({ id: "sens", phase: "production", wait: [14, 14], only_for_tiers: ["sensitive"] }),
+        stage({ id: "restr", phase: "production", wait: [42, 42], only_for_tiers: ["restricted"], supersedes: { stages: ["sens"], evidence: unc() } }),
+      ],
+      scopes: [scope("send", "sensitive", true), scope("read", "restricted", true)],
+    });
+    expect(computeGrade(g, ["send", "read"]).time_to_production.approval_wait_days).toEqual([42, 42]);
+    expect(computeGrade(g, ["send", "read"]).counted_stages).toEqual(["register", "restr"]);
+    expect(computeGrade(g, ["send"]).time_to_production.approval_wait_days).toEqual([14, 14]);
+  });
+
+  it("no-driver grade A is marked unconfirmed when the no-review claim is inferred", () => {
+    const r = computeGrade(guide({}, { required_for_production: { value: false, evidence: unc("inferred") } }));
+    expect(r.grade).toBe("A");
+    expect(r.reason).toMatch(/\(unconfirmed\)$/);
+  });
+
+  it("confidence ignores effort estimates and reports them separately", () => {
+    const g = guide();
+    g.stages[0]!.active_hours.evidence = { kind: "uncertain", estimate: true, note: "ours" };
+    g.stages[1]!.active_hours.evidence = { kind: "uncertain", estimate: true, note: "ours" };
+    const r = computeGrade(g);
+    expect(r.confidence.total).toBe(10);
+    expect(r.confidence.proven).toBe(10);
+    expect(r.confidence.estimates).toBe(2);
+    expect(r.confidence.note).toBe("10 of 10 claims proven; 2 effort estimates are ours and not counted");
+  });
+});
+
 describe("formatting", () => {
   it("formats hours and days", () => {
     expect(formatHours([0.25, 0.5])).toBe("15–30 min");
@@ -146,5 +215,8 @@ describe("formatting", () => {
     expect(formatDays([0, 0])).toBe("no wait");
     expect(formatDays([3, 10])).toBe("3–10 days");
     expect(formatDays([14, 56])).toBe("2–8 weeks");
+    expect(formatWait([0, 70], true)).toBe("up to 10 weeks");
+    expect(formatWait([0, 14], true)).toBe("up to 2 weeks");
+    expect(formatWait([0, 10], true)).toBe("up to 10 days");
   });
 });

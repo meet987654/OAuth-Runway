@@ -29,7 +29,32 @@ describe("Evidence", () => {
   });
 });
 
+describe("Evidence.estimate", () => {
+  it("is only allowed on uncertain evidence", () => {
+    expect(Evidence.safeParse({ kind: "uncertain", estimate: true }).success).toBe(true);
+    expect(Evidence.safeParse({ kind: "sourced", source_url: "https://x.dev", quote: "q", estimate: true }).success).toBe(false);
+  });
+});
+
 describe("Guide", () => {
+  it("rejects supersedes pointing at an unknown or its own stage id", () => {
+    const g = guide();
+    g.stages[2]!.supersedes = { stages: ["nope"], evidence: { kind: "uncertain" } };
+    expect(Guide.safeParse(g).success).toBe(false);
+    g.stages[2]!.supersedes = { stages: [g.stages[2]!.id], evidence: { kind: "uncertain" } };
+    expect(Guide.safeParse(g).success).toBe(false);
+    g.stages[2]!.supersedes = { stages: [g.stages[0]!.id], evidence: { kind: "uncertain" } };
+    expect(Guide.safeParse(g).success).toBe(true);
+  });
+
+  it("accepts an up-to wait and rejects extra keys on it", () => {
+    const g = guide();
+    g.stages[0]!.wait_days.value = { up_to: 70 };
+    expect(Guide.safeParse(g).success).toBe(true);
+    g.stages[0]!.wait_days.value = { up_to: 70, from: 3 } as never;
+    expect(Guide.safeParse(g).success).toBe(false);
+  });
+
   it("accepts the baseline fixture", () => {
     expect(Guide.safeParse(guide()).success).toBe(true);
   });

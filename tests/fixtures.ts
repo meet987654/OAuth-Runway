@@ -1,4 +1,4 @@
-import type { Evidence, Guide, Range, Scope, Stage } from "@/lib/schema";
+import type { Evidence, Guide, Range, Scope, Stage, Wait } from "@/lib/schema";
 
 export const src = (quote = "a verbatim quote", verified = true): Evidence => ({
   kind: "sourced",
@@ -10,7 +10,7 @@ export const src = (quote = "a verbatim quote", verified = true): Evidence => ({
 export const unc = (note = "not stated by provider"): Evidence => ({ kind: "uncertain", note });
 export const c = <T,>(value: T, evidence: Evidence = src()) => ({ value, evidence });
 
-export function stage(p: Partial<Stage> & { id: string; hours?: Range | null; wait?: Range | null }): Stage {
+export function stage(p: Partial<Stage> & { id: string; hours?: Range | null; wait?: Wait | null }): Stage {
   const { hours = [0.25, 0.5], wait = [0, 0], ...rest } = p;
   return {
     title: rest.id,

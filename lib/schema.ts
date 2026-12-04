@@ -5,6 +5,7 @@ import { z } from "zod";
  * - tested:    the agent ran it itself (discovery doc, authorize probe). Needs source_url (what was probed).
  * - sourced:   copied from a page. Needs source_url AND a verbatim quote.
  * - uncertain: no proof. Should carry a note explaining what is unknown.
+ * estimate: true marks our own effort estimate (only allowed on uncertain evidence). Confidence ignores these.
  */
 export const EvidenceKind = z.enum(["tested", "sourced", "uncertain"]);
 export type EvidenceKind = z.infer<typeof EvidenceKind>;
@@ -17,12 +18,16 @@ export const Evidence = z
     fetched_at: z.iso.datetime({ offset: true }).optional(),
     verified: z.boolean().optional(),
     note: z.string().optional(),
+    estimate: z.boolean().optional(),
   })
   .superRefine((e, ctx) => {
     if (e.kind === "sourced") {
       if (!e.source_url) ctx.addIssue({ code: "custom", path: ["source_url"], message: "sourced evidence needs source_url" });
       if (!e.quote || e.quote.trim() === "")
         ctx.addIssue({ code: "custom", path: ["quote"], message: "sourced evidence needs a verbatim quote" });
+    }
+    if (e.estimate && e.kind !== "uncertain") {
+      ctx.addIssue({ code: "custom", path: ["estimate"], message: "estimate is only allowed on uncertain evidence" });
     }
     if (e.kind === "tested" && !e.source_url) {
       ctx.addIssue({ code: "custom", path: ["source_url"], message: "tested evidence needs the probed source_url" });
@@ -39,6 +44,12 @@ export const Range = z
   .tuple([z.number().min(0), z.number().min(0)])
   .refine(([lo, hi]) => lo <= hi, { message: "range low must be <= high" });
 export type Range = z.infer<typeof Range>;
+
+/** A wait the provider only bounds from above ("up to N days"). We never invent the minimum. */
+export const UpTo = z.object({ up_to: z.number().min(0) }).strict();
+export type UpTo = z.infer<typeof UpTo>;
+export const Wait = z.union([Range, UpTo]);
+export type Wait = z.infer<typeof Wait>;
 
 export const ScopeTier = z.enum(["basic", "sensitive", "restricted", "admin", "partner"]);
 export type ScopeTier = z.infer<typeof ScopeTier>;
@@ -74,8 +85,10 @@ export const Stage = z.object({
   optional: z.boolean().optional(),
   /** Only counts when at least one selected scope is in one of these tiers (e.g. Google CASA for restricted). */
   only_for_tiers: z.array(ScopeTier).optional(),
+  /** When this stage counts, the listed stages don't (e.g. restricted verification covers sensitive). */
+  supersedes: z.object({ stages: z.array(z.string().min(1)).min(1), evidence: Evidence }).optional(),
   active_hours: claim(Range.nullable()),
-  wait_days: claim(Range.nullable()),
+  wait_days: claim(Wait.nullable()),
   steps: z.array(Step),
 });
 export type Stage = z.infer<typeof Stage>;
@@ -88,7 +101,8 @@ export const Scope = z.object({
 });
 export type Scope = z.infer<typeof Scope>;
 
-export const Guide = z.object({
+export const Guide = z
+  .object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   app_name: z.string().min(1),
   homepage: z.url(),
@@ -120,5 +134,15 @@ export const Guide = z.object({
     at: z.iso.datetime({ offset: true }),
     run_id: z.string().optional(),
   }),
-});
+})
+  .superRefine((g, ctx) => {
+    const ids = new Set(g.stages.map((s) => s.id));
+    if (ids.size !== g.stages.length) ctx.addIssue({ code: "custom", path: ["stages"], message: "stage ids must be unique" });
+    g.stages.forEach((s, i) =>
+      s.supersedes?.stages.forEach((id, j) => {
+        if (!ids.has(id) || id === s.id)
+          ctx.addIssue({ code: "custom", path: ["stages", i, "supersedes", "stages", j], message: `unknown stage id "${id}"` });
+      }),
+    );
+  });
 export type Guide = z.infer<typeof Guide>;

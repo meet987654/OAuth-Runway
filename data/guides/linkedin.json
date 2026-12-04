@@ -1,0 +1,436 @@
+{
+  "slug": "linkedin",
+  "app_name": "LinkedIn",
+  "homepage": "https://www.linkedin.com",
+  "docs_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+  "composio": {
+    "toolkit_slug": "linkedin",
+    "managed_oauth": {
+      "value": true,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://docs.composio.dev/toolkits/linkedin",
+        "quote": "Composio-managed OAuth available",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Badge on the toolkit page; the toolkit is also listed under 'Composio-managed OAuth available' in the managed-auth directory (https://docs.composio.dev/toolkits/managed-auth), whose list is rendered client-side.",
+        "verified": true
+      }
+    }
+  },
+  "stages": [
+    {
+      "steps": [
+        {
+          "text": "Create an app in the Developer Portal.",
+          "url": "https://www.linkedin.com/developers/apps/new",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+            "quote": "Configure your application in the Developer Portal to obtain Client ID and Client Secret .",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Products tab: add 'Sign In with LinkedIn using OpenID Connect' and 'Share on LinkedIn'.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin",
+            "quote": "Select your app from My Apps , navigate to the Products tab, and add the Share on LinkedIn product which will grant you w_member_social .",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Auth tab: add the redirect URL https://backend.composio.dev/api/v3/toolkits/auth/callback.",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+            "quote": "Ensure that the redirect URI passed in the request match the redirect URI added in the developer application under the Authorization tab.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "register",
+      "title": "Create a LinkedIn developer app",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.25,
+          0.5
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+          "quote": "LinkedIn products can be enabled after creating a new application.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "In the Composio dashboard click Create, pick the LinkedIn toolkit and the OAuth2 scheme.",
+          "url": "https://platform.composio.dev",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Choose the auth scheme (OAuth2, API Key, Bearer Token, etc.)",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Paste the Client ID and Client Secret, click Create Auth Config and pass the auth config ID in your session.",
+          "url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+            "quote": "Then copy the Client ID and Client Secret back into Composio.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "composio",
+      "title": "Create a custom auth config in Composio",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.1,
+          0.25
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://docs.composio.dev/docs/authentication/custom-app-vs-managed-app",
+          "quote": "For OAuth toolkits, the dashboard shows the redirect URI to add in the provider's developer portal.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [],
+      "id": "test",
+      "title": "Connect your own LinkedIn account",
+      "who": "you",
+      "phase": "first_connection",
+      "active_hours": {
+        "value": [
+          0.05,
+          0.1
+        ],
+        "evidence": {
+          "kind": "uncertain",
+          "estimate": true,
+          "note": "Our estimate of hands-on effort; providers don't state effort."
+        }
+      },
+      "wait_days": {
+        "value": [
+          0,
+          0
+        ],
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+          "quote": "Open Permissions are the only permissions that are available to all developers without special approval.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "steps": [
+        {
+          "text": "Apply for Development Tier from a new app with no other API products.",
+          "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview",
+            "quote": "Only request Community Management API Development Tier access with new developer applications that don't have access to other API products.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        },
+        {
+          "text": "Upgrade to Standard Tier for full access.",
+          "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview",
+          "evidence": {
+            "kind": "sourced",
+            "source_url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview",
+            "quote": "Standard Tier : Full access requiring upgrade from Development Tier.",
+            "fetched_at": "2026-12-04T12:00:00Z",
+            "verified": true
+          }
+        }
+      ],
+      "id": "community-management",
+      "title": "Apply for Community Management API (Development, then Standard tier)",
+      "who": "provider",
+      "phase": "production",
+      "only_for_tiers": [
+        "partner"
+      ],
+      "active_hours": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "Application and Technical Sign Off effort not stated."
+        }
+      },
+      "wait_days": {
+        "value": null,
+        "evidence": {
+          "kind": "uncertain",
+          "note": "LinkedIn doesn't state approval times for either tier on the pages checked."
+        }
+      }
+    }
+  ],
+  "requirements": [
+    {
+      "value": "A LinkedIn developer app; products are added per app from the Products tab.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+        "quote": "LinkedIn products can be enabled after creating a new application.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Redirect URI must exactly match the app's Authorization tab.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+        "quote": "Ensure that the redirect URI passed in the request match the redirect URI added in the developer application under the Authorization tab.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "A LinkedIn Page associated with the app.",
+      "evidence": {
+        "kind": "uncertain",
+        "note": "Believed required when creating an app in the Developer Portal; not found on the official pages checked."
+      }
+    }
+  ],
+  "gotchas": [
+    {
+      "value": "Most permissions need explicit approval from LinkedIn.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+        "quote": "Most permissions and partner programs require explicit approval from LinkedIn.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Access tokens last 60 days. Programmatic refresh tokens are only for approved Marketing partners, so open-permission apps must re-authorize users.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens",
+        "quote": "LinkedIn supports programmatic refresh tokens for all approved Marketing Developer Platform (MDP) partners.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Users can't pick individual scopes; it's all or nothing.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+        "quote": "If multiple scopes are requested, the user must consent to all of them and may not select the individual scopes.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Changing scopes forces every user to re-authenticate.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+        "quote": "If the scope permissions are changed in your app, your users must re-authenticate to ensure that they have explicitly granted your application all of the permissions that it is requesting on their behalf.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "value": "Daily rate limits aren't published; check the app's Analytics tab.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits",
+        "quote": "Standard rate limits are not published in documentation.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "scopes": [
+    {
+      "name": "openid profile email",
+      "purpose": "Sign in and read name/email",
+      "tier": "basic",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+          "quote": "Open Permissions are the only permissions that are available to all developers without special approval.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "name": "w_member_social",
+      "purpose": "Post, comment and react as the member",
+      "tier": "basic",
+      "triggers_review": {
+        "value": false,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+          "quote": "The following permissions are available to all developers, and may be added via self-service through the LinkedIn Developer Portal , under the Products tab on your application page.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "verified": true
+        }
+      }
+    },
+    {
+      "name": "w_organization_social / r_organization_social",
+      "purpose": "Post and read as a company Page (Community Management API)",
+      "tier": "partner",
+      "triggers_review": {
+        "value": true,
+        "evidence": {
+          "kind": "sourced",
+          "source_url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview",
+          "quote": "Development Tier : Initial approval with limited API call volume.",
+          "fetched_at": "2026-12-04T12:00:00Z",
+          "note": "Scope names from the Posts API page: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api",
+          "verified": true
+        }
+      }
+    }
+  ],
+  "review": {
+    "required_for_production": {
+      "value": false,
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+        "quote": "Open Permissions are the only permissions that are available to all developers without special approval.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    "kind": {
+      "value": "none",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/getting-access",
+        "quote": "The following permissions are available to all developers, and may be added via self-service through the LinkedIn Developer Portal , under the Products tab on your application page.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "note": "Baseline for open permissions; partner programmes are modelled per scope.",
+        "verified": true
+      }
+    },
+    "security_assessment": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "No security assessment stated for open permissions. Community Management API has a 'Technical Sign Off'; not modelled as an assessment."
+      }
+    },
+    "paid_tier_required": {
+      "value": false,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "No paid tier mentioned on the pages checked; not explicitly stated."
+      }
+    },
+    "test_mode_user_cap": {
+      "value": null,
+      "evidence": {
+        "kind": "uncertain",
+        "note": "LinkedIn has no test-mode user cap in the docs checked. Development Tier limits call volume instead."
+      }
+    }
+  },
+  "blockers": [
+    {
+      "symptom": "unauthorized_scope_error when requesting company Page scopes.",
+      "cause": "The app isn't approved for the Community Management API.",
+      "fix": "Apply for Development Tier (on a fresh app), or limit the agent to member posting via w_member_social.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
+        "quote": "Ensure that the permissions sent in scope parameter is assigned to the developer application in the LinkedIn developer portal.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    },
+    {
+      "symptom": "Connections stop working after ~60 days.",
+      "cause": "Access token expired and your app has no programmatic refresh tokens.",
+      "fix": "Prompt the user to reconnect, or apply to a Marketing partner programme.",
+      "evidence": {
+        "kind": "sourced",
+        "source_url": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens",
+        "quote": "By default, access tokens are valid for 60 days and programmatic refresh tokens are valid for a year.",
+        "fetched_at": "2026-12-04T12:00:00Z",
+        "verified": true
+      }
+    }
+  ],
+  "agent_checks": [],
+  "you_do": [
+    {
+      "step": "Create the app",
+      "url": "https://www.linkedin.com/developers/apps/new"
+    },
+    {
+      "step": "Create a custom auth config with the client ID and secret",
+      "url": "https://platform.composio.dev"
+    },
+    {
+      "step": "Apply for Community Management API (only if you post as a Page)",
+      "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview"
+    }
+  ],
+  "provider_email_draft": "Subject: Community Management API: expected review time\n\nHi LinkedIn Developer Support,\n\nWe've applied for Community Management API Development Tier for app <client id> so our users' AI assistant can post to company Pages they administer. Could you share the typical review time for Development Tier, and for the upgrade to Standard Tier?\n\nThanks,\n<your name>",
+  "generated": {
+    "by": "library",
+    "at": "2026-12-04T12:00:00Z"
+  }
+}
