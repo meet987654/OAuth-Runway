@@ -5,12 +5,12 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
-import { computeGrade, type GradeResult } from "../grade";
+import { computeGrade, gradeRange, type GradeRange, type GradeResult } from "../grade";
 import { Guide } from "../schema";
 import { checkComposio } from "./composio";
 import { extractPassages, MAX_DOC_PAGES, numberPassages, officialDomains, pickPages, resolveCites, searchQueries, sectionSources, type Passage } from "./discover";
 import {
-  buildDraft, draftToGuide, EvidenceMapper, gradeGate, unknownsEmail, ResolveSchema, SECTIONS, slugify,
+  buildDraft, draftToGuide, EvidenceMapper, gradeGate, NOT_GRADED_REVIEW, unknownsEmail, ResolveSchema, SECTIONS, slugify,
   type Downgrade, type FailedSection, type MapContext, type Resolution, type SectionName, type SectionOut,
 } from "./draft";
 import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm } from "./llm";
@@ -54,6 +54,8 @@ export type RunOutcome = {
   reason?: string;
   /** Set instead of a grade when the grade can't be computed honestly, e.g. "Not graded: review requirements unknown". */
   not_graded?: string;
+  /** With an unknown review gate: grade bounds, e.g. "B–D · review requirement unknown". */
+  grade_range?: GradeRange;
   guide?: Guide;
   grade?: GradeResult;
   verify?: VerifyReport;
@@ -66,7 +68,7 @@ export type RunOutcome = {
 
 const RESOLVE_SYSTEM = `You identify which software product a short query names, for a tool that explains how to set up OAuth for that product.
 Set is_real_app=true only if the query clearly names a real, existing software product or online service (use the search results and what you reliably know). Invented or unrecognisable names, random words and non-software things are false: do not guess.
-For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); the exact hostnames serving its developer docs, including on shared hosting (e.g. "pipedrive.readme.io", "developers.pipedrive.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
+For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); the exact hostnames serving its developer docs, including on shared hosting (e.g. "pipedrive.readme.io", "developers.pipedrive.com"); the hostnames of its app marketplace, partner programme or app directory (e.g. "marketplace.zoho.com", "www.pipedrive.com/en/marketplace" -> "www.pipedrive.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
 
 const RULES = `Use ONLY the <source> passages below. Every sentence has an id like [P3.S2]. Every claim has flat evidence fields:
 - evidence_kind "sourced" only with cite_ids = the id(s) of the sentence(s) that state the fact: one sentence, or adjacent sentences of one passage. Never write quotes: the tool copies the cited sentences.
@@ -393,13 +395,16 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     guide.not_graded = gate.notGraded;
     guide.unknowns = gate.unknowns;
     guide.provider_email_draft = unknownsEmail(guide.app_name, gate.unknowns);
+    // Review unknown but setup known: show bounds instead of only "Not graded".
+    // Only with setup known: a range built on placeholder stages would be a guess.
+    if (gate.notGraded === NOT_GRADED_REVIEW && out.setup) guide.grade_range = gradeRange(guide);
     stopped ??= gate.notGraded;
     emit("grade", "info", `unknown: ${gate.unknowns.map((u) => `${u.field} (confirm with ${u.confirm_with})`).join("; ")}`);
   }
   if (stopped) guide.partial = true;
   const grade = guide.not_graded ? undefined : computeGrade(guide);
   if (grade) emit("grade", "done", `${grade.grade}: ${grade.reason}`);
-  else emit("grade", "skip", guide.not_graded!);
+  else emit("grade", "skip", guide.grade_range ? `${guide.grade_range.label} (not graded: gate not cited; max assumes ${guide.grade_range.max_kind})` : guide.not_graded!);
 
   // ---------------- save
   const status = guide.partial ? "partial" : "done";
@@ -407,5 +412,5 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   emit("save", "done", `${guide.slug}${guide.partial ? ` (partial: ${stopped})` : ""}`);
   const t = trace(status, guide.slug, appKey);
   await deps.store.saveRun(t);
-  return { status, slug: guide.slug, guide, grade, ...(guide.not_graded ? { not_graded: guide.not_graded } : {}), support, verify: report, downgrades, trace: t };
+  return { status, slug: guide.slug, guide, grade, ...(guide.not_graded ? { not_graded: guide.not_graded } : {}), ...(guide.grade_range ? { grade_range: guide.grade_range } : {}), support, verify: report, downgrades, trace: t };
 }

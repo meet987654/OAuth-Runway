@@ -136,6 +136,8 @@ export const Guide = z
   not_graded: z.string().optional(),
   /** With not_graded: each unknown, the question that settles it, and which page type would confirm it. */
   unknowns: z.array(z.object({ field: z.string(), question: z.string(), confirm_with: z.string() })).optional(),
+  /** With "review requirements unknown": the grade if review isn't required (min) and if it is (max). */
+  grade_range: z.object({ min: z.enum(["A", "B", "C", "D", "E"]), max: z.enum(["A", "B", "C", "D", "E"]), max_kind: ReviewKind, label: z.string() }).optional(),
   generated: z.object({
     by: z.enum(["library", "agent"]),
     model: z.string().optional(),

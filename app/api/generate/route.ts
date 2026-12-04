@@ -50,7 +50,7 @@ export async function POST(req: Request) {
         });
         if (out.status === "not_found") send({ error: out.message, not_found: true });
         else if (out.status === "failed") send({ failed: true, message: out.message, reason: out.reason });
-        else if (out.slug) send({ slug: out.slug, partial: out.status === "partial", grade: out.grade?.grade, not_graded: out.not_graded });
+        else if (out.slug) send({ slug: out.slug, partial: out.status === "partial", grade: out.grade?.grade, not_graded: out.not_graded, grade_range: out.grade_range?.label });
         else send({ error: out.message ?? "run failed" });
       } catch (e) {
         // Don't leak internals (or anything credential-shaped) to the client.

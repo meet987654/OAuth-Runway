@@ -8,19 +8,24 @@ import { cleanText } from "../text";
 import type { Resolution } from "./draft";
 import type { Page, SearchHit } from "./tools";
 
-export const MAX_DOC_PAGES = 6;
+/** 8 (was 6): the three review-policy queries need room without crowding out scopes and limits pages. */
+export const MAX_DOC_PAGES = 8;
 /** ~1,500 tokens at ~4 chars per token. */
 export const PAGE_PASSAGE_CHARS = 6_000;
 export const COMPOSIO_DOCS = "docs.composio.dev";
 
+/** Order matters: pages are picked round-robin across queries, so the review-gate queries come early. */
 export const searchQueries = (app: string) => [
   `${app} OAuth app register`,
-  `${app} OAuth scopes`,
   `${app} app review OR verification OR marketplace`,
+  `${app} OAuth scopes`,
+  `${app} publish app marketplace requirements`,
   `${app} API rate limits`,
+  `${app} app approval process public app`,
+  `${app} partner program app listing review`,
+  `${app} marketplace publish app review OR approval OR listing`,
   `${app} developer API`,
   `${app} public API discontinued OR deprecated`,
-  `${app} marketplace publish app review OR approval OR listing`,
 ];
 
 /**
@@ -65,7 +70,7 @@ const hostOf = (u: string | null | undefined): string | null => {
  * domains, except on shared hosting, where only the exact hostname counts (a bare "readme.io" is dropped).
  */
 export function officialDomains(r: Resolution): string[] {
-  const hosts = [r.homepage, r.developer_docs_url, r.developer_console_url, ...r.oauth_hosts, ...r.official_domains, ...r.docs_hosts].map(hostOf).filter((h): h is string => !!h);
+  const hosts = [r.homepage, r.developer_docs_url, r.developer_console_url, ...r.oauth_hosts, ...r.official_domains, ...r.docs_hosts, ...r.review_hosts].map(hostOf).filter((h): h is string => !!h);
   const out = hosts.map((h) => {
     if (!isShared(h)) return registrableDomain(h);
     return SHARED_HOSTING.includes(h) ? null : h;
@@ -156,7 +161,7 @@ export function extractPassages(page: Page, maxChars = PAGE_PASSAGE_CHARS, terms
 }
 
 /** Terms that pull passages into each extraction section. */
-const REVIEW_TERMS = ["review", "verify", "verification", "approval", "marketplace", "publish", "partner", "days", "weeks"];
+const REVIEW_TERMS = ["review", "verify", "verification", "approval", "approved", "marketplace", "publish", "listing", "submit", "partner", "days", "weeks"];
 export const SECTION_TERMS: Record<"setup" | "scopes" | "review_gate" | "review_details" | "limits", string[]> = {
   setup: ["oauth", "redirect", "client id", "client_id", "consent", "register", "third-party", "third party", "partner", "developer program", "access token", "public api", "developer api", "discontinued", "deprecated", "no longer"],
   scopes: ["scope", "permission", "consent"],

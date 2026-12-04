@@ -12,8 +12,8 @@ export class BudgetExceeded extends Error {
 }
 
 export type BudgetLimits = { ms: number; pages: number; tokens: number; searches: number; probes: number };
-/** searches: 1 for resolve + 7 fixed discovery queries (+1 spare). */
-export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 12, tokens: 400_000, searches: 9, probes: 8 };
+/** searches: 1 for resolve + 10 fixed discovery queries (+1 spare). pages: up to 8 docs pages + Composio, console, JS re-fetches. */
+export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 14, tokens: 400_000, searches: 12, probes: 8 };
 
 export class Budget {
   readonly start: number;

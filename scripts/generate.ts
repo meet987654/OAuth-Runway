@@ -36,7 +36,7 @@ if (out.guide) {
     console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
     console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);
   } else {
-    console.log(`grade: ${out.not_graded ?? "not graded"}`);
+    console.log(`grade: ${out.grade_range ? `${out.grade_range.label} (max assumes ${out.grade_range.max_kind})` : out.not_graded ?? "not graded"}`);
     for (const u of out.guide.unknowns ?? []) console.log(`  unknown ${u.field}: "${u.question}" (confirm with ${u.confirm_with})`);
   }
   if (out.guide.sections_failed?.length) console.log(`sections failed: ${out.guide.sections_failed.map((f) => `${f.section} (${f.reason})`).join("; ")}`);

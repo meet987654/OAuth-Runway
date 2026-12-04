@@ -14,6 +14,7 @@ import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
 import { QUOTE_NOT_FOUND, verifyGuide } from "@/lib/agent/verify";
 import { resultHeadline } from "@/lib/ui/result";
+import { gradeRange } from "@/lib/grade";
 
 // ---------------------------------------------------------------- fakes
 
@@ -34,7 +35,7 @@ function fakeFetcher(pages: Record<string, { status?: number; body: string; type
 
 const resolution = (over: Partial<Resolution> = {}): Resolution => ({
   is_real_app: true, reason: "known product", app_name: "Acme", homepage: "https://acme.test/", developer_docs_url: DOCS,
-  developer_console_url: null, docs_hosts: [], official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
+  developer_console_url: null, docs_hosts: [], review_hosts: [], official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
 });
 
 // Sentence ids on DOCS: P1.S1 "OAuth", P1.S2 registration, P1.S3 review, P1.S4 consent screen, P1.S5 payment/region.
@@ -114,12 +115,20 @@ const run = (llm: Llm, extra: Partial<Parameters<typeof runAgent>[1]> = {}) =>
 // ---------------------------------------------------------------- discovery
 
 describe("deterministic discovery", () => {
-  it("uses the six fixed queries", () => {
+  it("uses the ten fixed queries, review-gate queries early", () => {
     expect(searchQueries("Pipedrive")).toEqual([
-      "Pipedrive OAuth app register", "Pipedrive OAuth scopes", "Pipedrive app review OR verification OR marketplace", "Pipedrive API rate limits",
+      "Pipedrive OAuth app register", "Pipedrive app review OR verification OR marketplace", "Pipedrive OAuth scopes",
+      "Pipedrive publish app marketplace requirements", "Pipedrive API rate limits", "Pipedrive app approval process public app",
+      "Pipedrive partner program app listing review", "Pipedrive marketplace publish app review OR approval OR listing",
       "Pipedrive developer API", "Pipedrive public API discontinued OR deprecated",
-      "Pipedrive marketplace publish app review OR approval OR listing",
     ]);
+  });
+
+  it("marketplace / partner / app-directory hosts from resolve count as official", () => {
+    const d = officialDomains(resolution({ homepage: "https://www.zoho.com/crm/", developer_docs_url: null, official_domains: [], oauth_hosts: [], review_hosts: ["marketplace.zoho.com", "acme.zendesk.com"] }));
+    expect(isOfficial("https://marketplace.zoho.com/app/crm/publish", d)).toBe(true);
+    expect(isOfficial("https://acme.zendesk.com/hc/app-review", d)).toBe(true); // shared hosting: exact host
+    expect(isOfficial("https://other.zendesk.com/hc", d)).toBe(false);
   });
 
   it("docs hosts from resolve count as official, exactly (pipedrive.readme.io)", () => {
@@ -145,7 +154,7 @@ describe("deterministic discovery", () => {
     }
   });
 
-  it("keeps only official domains plus docs.composio.dev, at most 6 pages, docs URL first", () => {
+  it("keeps only official domains plus docs.composio.dev, capped, docs URL first", () => {
     const r = resolution({ homepage: "https://www.zoho.com/crm/", developer_docs_url: "https://www.zoho.com/crm/developer/docs/api/v8/oauth-overview.html", official_domains: ["zoho.com"], oauth_hosts: ["accounts.zoho.com", "accounts.zoho.eu"] });
     expect(officialDomains(r).sort()).toEqual(["zoho.com", "zoho.eu"]);
     const hit = (url: string): SearchHit => ({ title: "", url, description: "" });
@@ -155,8 +164,9 @@ describe("deterministic discovery", () => {
       [hit("https://marketplace.zoho.com/app/crm"), hit("https://evilzoho.com/fake")],
       [hit("https://www.zoho.com/crm/developer/docs/api/v8/api-limits.html"), hit("https://help.zoho.com/portal/en/kb/crm/limits")],
     ];
-    const { picked, dropped } = pickPages(r, results);
+    const { picked, dropped } = pickPages(r, results, 6);
     expect(picked).toHaveLength(6);
+    expect(pickPages(r, results).picked).toHaveLength(7); // default cap 8: all 7 official URLs
     expect(picked[0]).toBe(r.developer_docs_url);
     expect(picked).toContain("https://docs.composio.dev/toolkits/zoho");
     expect(picked.every((u) => isOfficial(u, officialDomains(r)))).toBe(true);
@@ -394,7 +404,8 @@ describe("sectioned extraction", () => {
     expect(out.guide!.review.kind.evidence.note).toMatch(/^extraction failed: /);
     expect(out.guide!.stages.length).toBeGreaterThan(0); // setup kept
     expect(out.trace.steps.some((s) => s.step === "grade" && s.status === "done")).toBe(false);
-    expect(out.trace.steps.find((s) => s.step === "grade" && s.status === "skip")).toMatchObject({ detail: NOT_GRADED_REVIEW });
+    // setup is known, so the skip shows the range instead of only "Not graded"
+    expect(out.trace.steps.find((s) => s.step === "grade" && s.status === "skip")!.detail).toMatch(/· review requirement unknown/);
     expect(store.guides.size).toBe(1);
   });
 
@@ -485,6 +496,55 @@ describe("review gate must be cited", () => {
   });
 });
 
+// ---------------------------------------------------------------- grade range
+
+describe("grade range when the review gate isn't cited", () => {
+  // Pipedrive-like: self-serve registration, no cited gate, a marketplace review stage with no stated wait.
+  const pipedriveLike = {
+    required_for_production: { value: true, ...unc("App approval process (heading only)") },
+    kind: { value: "app_review" as const, ...unc("heading only") },
+  };
+  // Zoho-like: the model asserts review from knowledge; nothing cited.
+  const zohoLike = {
+    required_for_production: { value: true, ...unc("It is common for Zoho Marketplace apps to need approval") },
+    kind: { value: "app_review" as const, ...unc("Zoho Marketplace typically requires an app review") },
+  };
+
+  it("Pipedrive-like: A–C range (min: review not required, self-serve; max: app_review), label replaces 'Not graded'", async () => {
+    const out = await run(fakeLlm({ sections: { review_gate: [pipedriveLike] } }).llm);
+    expect(out.grade).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.grade_range).toEqual({ min: "A", max: "C", max_kind: "app_review", label: "A–C · review requirement unknown" });
+    expect(out.guide!.grade_range).toEqual(out.grade_range);
+    expect(resultHeadline({ slug: "acme", not_graded: NOT_GRADED_REVIEW, grade_range: out.grade_range!.label })).toBe("A–C · review requirement unknown");
+    expect(out.trace.steps.find((s) => s.step === "grade" && s.status === "skip")!.detail).toMatch(/^A–C · review requirement unknown/);
+  });
+
+  it("Zoho-like with a cited 'verification' kind but uncited requirement: max uses the cited kind (D)", async () => {
+    const gate = { ...zohoLike, kind: { value: "verification" as const, ...cites("P1.S3") } };
+    const out = await run(fakeLlm({ sections: { review_gate: [gate] } }).llm);
+    expect(out.guide!.unknowns!.map((u) => u.field)).toEqual(["review.required_for_production"]);
+    expect(out.grade_range).toMatchObject({ max_kind: "verification" });
+    expect(out.grade_range!.max >= out.grade_range!.min).toBe(true);
+    expect(out.grade_range!.label).toBe(`${out.grade_range!.min}–${out.grade_range!.max} · review requirement unknown`);
+  });
+
+  it("deterministic: same guide, same range; a single grade only when the gate is cited", async () => {
+    const a = await run(fakeLlm({ sections: { review_gate: [zohoLike] } }).llm);
+    const b = await run(fakeLlm({ sections: { review_gate: [zohoLike] } }).llm);
+    expect(a.grade_range).toEqual(b.grade_range);
+    expect(gradeRange(a.guide!)).toEqual(a.grade_range);
+    const cited = await run(fakeLlm().llm);
+    expect(cited.grade).toBeDefined();
+    expect(cited.grade_range).toBeUndefined();
+  });
+
+  it("setup unknown: no range (nothing to bound)", async () => {
+    const out = await run(fakeLlm({ sections: { setup: [new ModelOutputError("bad")], review_gate: [zohoLike] } }).llm);
+    expect(out.grade_range).toBeUndefined();
+  });
+});
+
 // ---------------------------------------------------------------- support check
 
 describe("support check", () => {
@@ -567,9 +627,9 @@ describe("budget", () => {
     expect(new Set(deadlines)).toEqual(new Set([241_000]));
   });
 
-  it("Budget refuses the 13th page", () => {
+  it("Budget refuses the 15th page", () => {
     const b = new Budget();
-    for (let i = 0; i < 12; i++) b.takePage();
+    for (let i = 0; i < 14; i++) b.takePage();
     expect(() => b.takePage()).toThrow(/budget exceeded: pages/);
   });
 });

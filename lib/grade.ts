@@ -208,6 +208,37 @@ export function computeConfidence(guide: Guide): GradeResult["confidence"] {
   return { score, label, proven, total: claims.length, estimates, note };
 }
 
+// ---------------------------------------------------------------- grade range (review requirement unknown)
+
+export type GradeRange = { min: Grade; max: Grade; max_kind: ReviewKind; label: string };
+export const RANGE_SUFFIX = "review requirement unknown";
+
+/**
+ * When the review gate isn't cited, bound the grade instead of guessing it. Deterministic:
+ * - min: gate = not required (required_for_production false; kind as cited, else none)
+ * - max: gate = required, with the hardest review kind a cited (sourced) sentence supports, else app_review
+ * Everything else in the guide (stages, waits, scopes) is graded as usual.
+ */
+export function gradeRange(guide: Guide, selectedScopes?: string[]): GradeRange {
+  const k = guide.review.kind;
+  const citedKind = k.evidence.kind === "sourced" ? k.value : null;
+  const assumed: Evidence = { kind: "uncertain", note: "assumed for the grade range" };
+  const withGate = (required: boolean, kind: ReviewKind): Guide => ({
+    ...guide,
+    review: { ...guide.review, required_for_production: { value: required, evidence: assumed }, kind: { value: kind, evidence: assumed } },
+  });
+  const min = computeGrade(withGate(false, citedKind ?? "none"), selectedScopes).grade;
+  const candidates: ReviewKind[] = citedKind ? [citedKind] : ["app_review"];
+  let max = min;
+  let maxKind: ReviewKind = candidates[0]!;
+  for (const kind of candidates) {
+    const g = computeGrade(withGate(true, kind), selectedScopes).grade;
+    if (GRADES.indexOf(g) >= GRADES.indexOf(max)) { max = g; maxKind = kind; }
+  }
+  if (GRADES.indexOf(max) < GRADES.indexOf(min)) max = min;
+  return { min, max, max_kind: maxKind, label: `${min === max ? min : `${min}–${max}`} · ${RANGE_SUFFIX}` };
+}
+
 // ---------------------------------------------------------------- grade
 
 /**

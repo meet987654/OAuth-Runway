@@ -23,7 +23,7 @@ const chat = (content: string, finish = "stop") => ({
   usage: { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 200 }, queue_time: 0.0123, total_time: 0.4567 },
 });
 
-const RESOLVED = { is_real_app: false, reason: "unknown", app_name: "Flurbix Cloud", homepage: null, developer_docs_url: null, developer_console_url: null, docs_hosts: [], official_domains: [], oauth_hosts: [], composio_slug_guesses: [] };
+const RESOLVED = { is_real_app: false, reason: "unknown", app_name: "Flurbix Cloud", homepage: null, developer_docs_url: null, developer_console_url: null, docs_hosts: [], review_hosts: [], official_domains: [], oauth_hosts: [], composio_slug_guesses: [] };
 const params = (over: object = {}) => ({ system: "s", messages: [{ role: "user" as const, content: "q" }], schema: ResolveSchema, effort: "low" as const, maxTokens: 500, timeoutMs: 5000, ...over });
 
 /** Fake clock: sleep advances it. */

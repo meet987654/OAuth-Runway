@@ -26,6 +26,7 @@ export const ResolveSchema = z.strictObject({
   developer_docs_url: z.string().nullable(),
   developer_console_url: z.string().nullable().describe("Where developers register OAuth apps, if known"),
   docs_hosts: z.array(z.string()).describe("Exact hostnames serving the provider's developer docs, including on shared hosting, e.g. pipedrive.readme.io, developers.pipedrive.com"),
+  review_hosts: z.array(z.string()).describe("Exact hostnames of the provider's app marketplace, partner programme or app directory, e.g. marketplace.zoho.com"),
   official_domains: z.array(z.string()).describe("The provider's own registrable domains for docs and developer pages, e.g. pipedrive.com, zoho.com"),
   oauth_hosts: z.array(z.string()).describe("Hostnames likely to serve OAuth/OIDC (e.g. accounts.example.com)"),
   composio_slug_guesses: z.array(z.string()).describe("Likely Composio toolkit slugs, lowercase with underscores, e.g. zoho, pipedrive"),
