@@ -27,7 +27,7 @@ export function Chip({ e, compact = false }: { e: Evidence; compact?: boolean })
         className={`cursor-help select-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset outline-none focus-visible:ring-2 ${STYLE[k]}`}
         aria-label={`${label}${d.quote ? `: "${d.quote}"` : d.note ? `: ${d.note}` : ""}`}
       >
-        {compact ? label.split(" ")[0] : label}
+        {label}
       </span>
       <span className="invisible absolute left-0 top-full z-30 w-80 max-w-[85vw] pt-1 group-focus-within:visible group-hover:visible">
         <span className="block rounded-lg border border-zinc-200 bg-white p-3 text-left text-xs font-normal leading-relaxed text-zinc-700 shadow-lg">

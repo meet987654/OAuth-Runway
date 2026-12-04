@@ -119,7 +119,7 @@ export default async function GuidePage({ params }: Props) {
                   {st.steps.length > 0 && (
                     <ul className="mt-2 space-y-1.5 text-sm">
                       {st.steps.map((x, i) => (
-                        <li key={i} className="text-zinc-800">
+                        <li key={i} className="text-zinc-800 [overflow-wrap:anywhere]">
                           <span className="mr-1.5 text-zinc-400">{i + 1}.</span>
                           {x.url ? <a className="underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-800" href={x.url}>{x.text}</a> : x.text}{" "}
                           <Chip e={x.evidence} compact />
