@@ -29,6 +29,7 @@ const out = await runAgent(query, {
 
 const ev = out.guide ? collectEvidence(out.guide) : [];
 console.log(`\nstatus: ${out.status}${out.message ? ` (${out.message})` : ""}`);
+if (out.reason) console.log(`reason: ${out.reason}`);
 if (out.guide && out.grade) {
   console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
   console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);

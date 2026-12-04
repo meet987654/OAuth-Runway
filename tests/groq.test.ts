@@ -98,3 +98,19 @@ describe("Groq adapter", () => {
     expect(msgs).toEqual([{ role: "system", content: "s" }, { role: "tool", tool_call_id: "t1", content: "ERROR: x" }, { role: "user", content: "next" }]);
   });
 });
+
+describe("redactIds (bug 2)", () => {
+  it("redacts org, account, project, user and team ids but leaves ordinary words", async () => {
+    const { redactIds } = await import("@/lib/agent/redact");
+    expect(redactIds("organization `org_0fake0test0id00000000000` service tier")).toBe("organization `org_[redacted]` service tier");
+    expect(redactIds("acct_1A2b3C4d5E proj_abcdef12 user-9x8y7z6w team_QWERTY12")).toBe("acct_[redacted] proj_[redacted] user-[redacted] team_[redacted]");
+    expect(redactIds("user_agent org_chart rate limit 8000")).toBe("user_agent org_chart rate limit 8000");
+  });
+
+  it("a Groq HTTP error carries no org id", async () => {
+    const { f } = mockFetch([{ status: 429, body: { error: { message: "Rate limit reached for model `openai/gpt-oss-120b` in organization `org_0fake0test0id00000000000`" } } }]);
+    const err = (await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f).turn({ system: "s", messages: [{ role: "user", content: "q" }], tools: [], effort: "low", maxTokens: 10, timeoutMs: 5000 }).catch((e: Error) => e)) as Error;
+    expect(err.message).toContain("org_[redacted]");
+    expect(err.message).not.toContain("org_0fake");
+  });
+});

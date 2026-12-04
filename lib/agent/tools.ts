@@ -1,4 +1,5 @@
 import { htmlToText } from "../text";
+import { redactIds } from "./redact";
 import { safeFetch, type SafeFetchOptions, type SafeFetchResult } from "./net";
 
 // ---------------------------------------------------------------- budget
@@ -104,10 +105,10 @@ export class Toolbox {
     const t0 = Date.now();
     try {
       const r = await fn();
-      this.log.push({ tool, input, ok: true, note: note(r), ms: Date.now() - t0 });
+      this.log.push({ tool, input, ok: true, note: redactIds(note(r)), ms: Date.now() - t0 });
       return r;
     } catch (e) {
-      this.log.push({ tool, input, ok: false, note: (e as Error).message, ms: Date.now() - t0 });
+      this.log.push({ tool, input, ok: false, note: redactIds((e as Error).message), ms: Date.now() - t0 });
       throw e;
     }
   }

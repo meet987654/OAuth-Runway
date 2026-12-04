@@ -5,7 +5,8 @@ import type { Draft, Resolution } from "@/lib/agent/draft";
 import { DraftSchema, ResolveSchema } from "@/lib/agent/draft";
 import type { Llm } from "@/lib/agent/llm";
 import { safeFetch, type Transport, type TransportRequest } from "@/lib/agent/net";
-import { NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
+import { FAILED_MESSAGE, NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
+import { resultHeadline } from "@/lib/ui/result";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher } from "@/lib/agent/tools";
@@ -281,12 +282,38 @@ describe("extract, cache, rate limit", () => {
     expect(out.status).toBe("done");
   });
 
-  it("gives up after the retry and saves a partial guide", async () => {
+  it("bug 1: failed extraction -> status failed, NO guide and NO grade, run saved with the reason", async () => {
+    const store = memoryStore();
     const { llm, calls } = fakeLlm({ drafts: [null, null, null] });
-    const out = await runAgent("Acme", { llm, store: memoryStore(), fetcher: fakeFetcher(basePages).f });
+    const out = await runAgent("Acme", { llm, store, fetcher: fakeFetcher(basePages).f });
     expect(calls.extract).toBe(2);
-    expect(out.status).toBe("partial");
-    expect(Guide.safeParse(out.guide).success).toBe(true);
+    expect(out.status).toBe("failed");
+    expect(out.message).toBe(FAILED_MESSAGE);
+    expect(out.reason).toMatch(/^extraction failed: /);
+    expect(out.guide).toBeUndefined();
+    expect(out.grade).toBeUndefined();
+    expect(out.slug).toBeNull();
+    expect(store.guides.size).toBe(0); // nothing for a cache or page to grade later
+    expect(store.runs[0]).toMatchObject({ status: "failed", reason: out.reason, slug: null });
+    expect(out.trace.steps.find((x) => x.step === "grade")).toMatchObject({ status: "skip" });
+    expect(out.trace.steps.some((x) => x.step === "grade" && x.status === "done")).toBe(false);
+  });
+
+  it("bug 1: the UI headline for a failed run is 'Couldn't build a guide', never a grade", () => {
+    expect(resultHeadline({ failed: true, message: FAILED_MESSAGE, reason: "x" })).toBe("Couldn't build a guide");
+    expect(resultHeadline({ slug: "acme", grade: "D" })).toBe("Grade D");
+    expect(resultHeadline({ error: "couldn't identify this app", not_found: true })).toBe("Couldn't identify this app");
+  });
+
+  it("bug 2: provider org/account ids are redacted from step log, trace and failure reason", async () => {
+    const store = memoryStore();
+    const leak = "Rate limit reached for model in organization `org_0fake0test0id00000000000` (acct_9f8e7d6c5b)";
+    const llm: Llm = { model: "fake", turn: async () => { throw new Error(leak); }, parse: async (p) => { if (p.schema === (ResolveSchema as unknown)) return { parsed: resolution() as never, message: msg([], "end_turn") }; throw new Error(leak); } };
+    const out = await runAgent("Acme", { llm, store, fetcher: fakeFetcher(basePages).f });
+    const all = JSON.stringify({ out: { ...out, trace: undefined }, trace: store.runs });
+    expect(all).not.toMatch(/org_0fake|acct_9f8e/);
+    expect(all).toContain("org_[redacted]");
+    expect(out.status).toBe("failed");
   });
 
   it("serves a repeated query from the 24 h cache without calling the model", async () => {

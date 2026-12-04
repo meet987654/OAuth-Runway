@@ -7,14 +7,17 @@ import { randomUUID } from "node:crypto";
 import { computeGrade, type GradeResult } from "../grade";
 import { Guide } from "../schema";
 import { checkComposio } from "./composio";
-import { DraftSchema, draftToGuide, minimalGuide, ResolveSchema, slugify, type Downgrade, type MapContext, type Resolution } from "./draft";
+import { DraftSchema, draftToGuide, ResolveSchema, slugify, type Downgrade, type MapContext, type Resolution } from "./draft";
 import type { Llm } from "./llm";
 import type { RunTrace, StepEvent, Store } from "./store";
 import { Budget, BudgetExceeded, DEFAULT_BUDGET, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type ProbeResult, type Searcher } from "./tools";
 import { verifyGuide, type VerifyReport } from "./verify";
 import { safeFetch } from "./net";
+import { redactIds } from "./redact";
 
 export const NOT_FOUND_MESSAGE = "couldn't identify this app";
+/** What the UI shows instead of a grade when no guide could be built. */
+export const FAILED_MESSAGE = "Couldn't build a guide";
 export const CACHE_MS = 24 * 60 * 60 * 1000;
 
 export const normKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -31,7 +34,9 @@ export type RunDeps = {
 };
 
 export type RunOutcome = {
-  status: "done" | "partial" | "not_found" | "error" | "cached";
+  status: "done" | "partial" | "not_found" | "error" | "cached" | "failed";
+  /** Why the run failed (status failed/error), already redacted. */
+  reason?: string;
   slug: string | null;
   message?: string;
   guide?: Guide;
@@ -104,7 +109,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   let stepStart = now();
 
   const emit = (step: string, status: StepEvent["status"], detail: string) => {
-    const e: StepEvent = { step, status, detail, ms: now() - stepStart };
+    const e: StepEvent = { step, status, detail: redactIds(detail), ms: now() - stepStart };
     if (status === "start") { stepStart = now(); e.ms = 0; }
     steps.push(e);
     deps.onEvent?.(e);
@@ -257,6 +262,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   emit("extract", "start", "draft guide JSON");
   let guide: Guide | null = null;
   let downgrades: Downgrade[] = [];
+  let lastExtractError: string | null = null;
   const seen = new Set<string>();
   const sources = [...tb.pages.values()].filter((p) => !seen.has(p.url) && seen.add(p.url))
     .map((p) => `<source url="${p.url}" status="${p.status}">\n${p.text}\n</source>`).join("\n\n");
@@ -282,13 +288,20 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       if (mapped.unbackedClosed) { stopped ??= "no-public-OAuth claim not backed by a fetched page"; emit("extract", "error", "grade E is not backed by any fetched page: guide marked partial"); }
     } catch (e) {
       if (e instanceof BudgetExceeded) { stopped ??= e.message; break; }
-      emit("extract", "error", `attempt ${attempt}: ${(e as Error).message.slice(0, 300)}`);
+      lastExtractError = (e as Error).message.slice(0, 300);
+      emit("extract", "error", `attempt ${attempt}: ${lastExtractError}`);
       extractMsgs.push({ role: "assistant", content: "(previous output rejected)" }, { role: "user", content: `Your previous output was rejected: ${(e as Error).message.slice(0, 500)}. Output the full JSON again, fixing that.` });
     }
   }
   if (!guide) {
-    guide = minimalGuide(ctx, stopped ?? "extraction failed");
-    stopped ??= "extraction failed";
+    // No guide and no grade: placeholder values must never reach the grader.
+    const reason = redactIds(`extraction failed: ${lastExtractError ?? stopped ?? "no valid JSON"}`);
+    emit("extract", "error", reason);
+    emit("grade", "skip", `${FAILED_MESSAGE}: not graded`);
+    const t = trace("failed", null, appKey);
+    t.reason = reason;
+    await deps.store.saveRun(t);
+    return { status: "failed", slug: null, message: FAILED_MESSAGE, reason, trace: t };
   }
   if (downgrades.length) emit("extract", "info", `${downgrades.length} claims made uncertain before verify (${[...new Set(downgrades.map((d) => d.reason))].join("; ")})`);
   emit("extract", "done", `${guide.stages.length} stages, ${guide.scopes.length} scopes`);

@@ -271,27 +271,3 @@ export function draftToGuide(d: Draft, ctx: MapContext): { guide: Guide; downgra
   };
   return { guide, downgrades: m.downgrades, unbackedClosed: publicOAuth.value === false && !closedBacked };
 }
-
-/** A guide with nothing filled in, published when the run stops before extraction. Every field says why it's unknown. */
-export function minimalGuide(ctx: MapContext, why: string): Guide {
-  const u = (note: string): Evidence => ({ kind: "uncertain", note });
-  const n = `not determined: ${why}`;
-  const probe = probeChecks(ctx.probes, ctx.consoleCheck);
-  return {
-    slug: ctx.slug,
-    app_name: ctx.resolution.app_name,
-    homepage: validUrl(ctx.resolution.homepage) ?? "https://example.com/",
-    docs_url: validUrl(ctx.resolution.developer_docs_url) ?? validUrl(ctx.resolution.homepage) ?? "https://example.com/",
-    composio: ctx.composio,
-    stages: [{ id: "register", title: "Register an OAuth app", who: "you", phase: "first_connection", active_hours: { value: null, evidence: u(n) }, wait_days: { value: null, evidence: u(n) }, steps: [] }],
-    requirements: [], gotchas: probe.gotchas, scopes: [],
-    review: {
-      required_for_production: { value: false, evidence: u(n) },
-      kind: { value: "none", evidence: u(n) },
-      security_assessment: { value: false, evidence: u(n) },
-      paid_tier_required: { value: false, evidence: u(n) },
-      test_mode_user_cap: { value: null, evidence: u(n) },
-    },
-    blockers: [], agent_checks: probe.agent_checks, you_do: [], partial: true, generated: ctx.generated,
-  };
-}

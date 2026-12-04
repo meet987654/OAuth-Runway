@@ -13,6 +13,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { Llm } from "./llm";
+import { redactIds } from "./redact";
 
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
@@ -32,7 +33,7 @@ type ChatResponse = {
 
 export class GroqError extends Error {
   constructor(public status: number, body: string) {
-    super(`Groq HTTP ${status}: ${body.slice(0, 600)}`);
+    super(redactIds(`Groq HTTP ${status}: ${body.slice(0, 600)}`));
     this.name = "GroqError";
   }
 }

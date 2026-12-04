@@ -15,7 +15,9 @@ export type RunTrace = {
   query: string;
   query_key: string;
   app_key: string | null;
-  status: "done" | "partial" | "not_found" | "error";
+  status: "done" | "partial" | "not_found" | "error" | "failed";
+  /** Why a run failed (redacted). */
+  reason?: string;
   slug: string | null;
   steps: StepEvent[];
   urls: string[];

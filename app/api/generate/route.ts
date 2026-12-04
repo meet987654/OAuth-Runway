@@ -47,6 +47,7 @@ export async function POST(req: Request) {
           useCache: true,
         });
         if (out.status === "not_found") send({ error: out.message, not_found: true });
+        else if (out.status === "failed") send({ failed: true, message: out.message, reason: out.reason });
         else if (out.slug) send({ slug: out.slug, partial: out.status === "partial", grade: out.grade?.grade });
         else send({ error: out.message ?? "run failed" });
       } catch (e) {
