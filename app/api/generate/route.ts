@@ -1,0 +1,61 @@
+import { z } from "zod";
+import { anthropicLlm } from "@/lib/agent/llm";
+import { CACHE_MS, normKey, runAgent } from "@/lib/agent/pipeline";
+import { clientIp, RateLimiter } from "@/lib/agent/ratelimit";
+import { getStore } from "@/lib/agent/store";
+import { firecrawlSearcher } from "@/lib/agent/tools";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+const limiter = new RateLimiter(5, 60 * 60 * 1000);
+const Body = z.object({ query: z.string().trim().min(2).max(80) });
+
+const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
+
+/** POST {query} -> text/event-stream of {step, status, detail} events, then a final {slug} (or {error}). */
+export async function POST(req: Request) {
+  const parsed = Body.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "body must be {query: string (2-80 chars)}" }, { status: 400 });
+  const query = parsed.data.query;
+  const store = await getStore();
+
+  // A guide finished in the last 24 h is served instantly and doesn't count against the rate limit.
+  const cached = await store.findFresh({ query_key: normKey(query), app_key: normKey(query) }, Date.now() - CACHE_MS);
+  if (cached && !cached.guide.partial) {
+    return new Response(sse({ step: "cache", status: "done", detail: `cached ${new Date(cached.created_at).toISOString()}` }) + sse({ slug: cached.slug, cached: true }), {
+      headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+    });
+  }
+
+  const rl = limiter.take(clientIp(req.headers));
+  if (!rl.ok) return Response.json({ error: `rate limit: 5 runs per hour; retry in ${rl.retryAfter}s` }, { status: 429, headers: { "retry-after": String(rl.retryAfter) } });
+  if (!process.env.ANTHROPIC_API_KEY) return Response.json({ error: "server is missing ANTHROPIC_API_KEY" }, { status: 503 });
+
+  const enc = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (o: unknown) => { try { controller.enqueue(enc.encode(sse(o))); } catch { /* client gone */ } };
+      try {
+        const out = await runAgent(query, {
+          llm: anthropicLlm(),
+          store,
+          searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
+          onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail }),
+          useCache: true,
+        });
+        if (out.status === "not_found") send({ error: out.message, not_found: true });
+        else if (out.slug) send({ slug: out.slug, partial: out.status === "partial", grade: out.grade?.grade });
+        else send({ error: out.message ?? "run failed" });
+      } catch (e) {
+        // Don't leak internals (or anything credential-shaped) to the client.
+        console.error("generate failed:", (e as Error).name);
+        send({ error: "run failed" });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", "x-ratelimit-remaining": String(rl.remaining) } });
+}

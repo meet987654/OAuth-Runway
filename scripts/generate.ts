@@ -1,0 +1,47 @@
+/**
+ * Live run from the terminal: pnpm generate "Pipedrive" [--no-cache] [--out dir]
+ * Prints the step log, grade, uncertain count, time and tokens. Loads .env if present. Never prints keys.
+ */
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { collectEvidence } from "../lib/grade";
+import { anthropicLlm } from "../lib/agent/llm";
+import { runAgent } from "../lib/agent/pipeline";
+import { getStore } from "../lib/agent/store";
+import { firecrawlSearcher } from "../lib/agent/tools";
+
+if (existsSync(".env")) process.loadEnvFile(".env");
+const args = process.argv.slice(2);
+const query = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out").join(" ");
+const outDir = args.includes("--out") ? args[args.indexOf("--out") + 1]! : null;
+if (!query) throw new Error('usage: pnpm generate "App name" [--no-cache] [--out dir]');
+
+const store = await getStore();
+const llm = anthropicLlm();
+console.log(`model: ${llm.model} | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
+console.log(`query: ${JSON.stringify(query)}\n`);
+const out = await runAgent(query, {
+  llm, store,
+  searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
+  useCache: !args.includes("--no-cache"),
+  onEvent: (e) => console.log(`[${(e.ms ?? 0).toString().padStart(6)} ms] ${e.step.padEnd(8)} ${e.status.padEnd(5)} ${e.detail}`),
+});
+
+const ev = out.guide ? collectEvidence(out.guide) : [];
+console.log(`\nstatus: ${out.status}${out.message ? ` (${out.message})` : ""}`);
+if (out.guide && out.grade) {
+  console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
+  console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);
+  console.log(`evidence: ${ev.length} claims | tested ${ev.filter((e) => e.kind === "tested").length} | sourced ${ev.filter((e) => e.kind === "sourced").length} (verified ${ev.filter((e) => e.kind === "sourced" && e.verified).length}) | uncertain ${ev.filter((e) => e.kind === "uncertain").length} (of which ${ev.filter((e) => e.estimate).length} effort estimates)`);
+  console.log(`verify: ${out.verify ? `${out.verify.found}/${out.verify.checked} quotes found, ${out.verify.downgraded.length} downgraded` : "n/a (cached)"}`);
+  console.log(`confidence: ${out.grade.confidence.label} (${out.grade.confidence.note})`);
+}
+const t = out.trace;
+console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in (${t.tokens.cache_read} cache read) + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
+if (outDir && out.guide) {
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, `${out.guide.slug}.json`), JSON.stringify(out.guide, null, 2));
+  writeFileSync(join(outDir, `${out.guide.slug}.trace.json`), JSON.stringify({ ...t, verify: out.verify, downgrades: out.downgrades }, null, 2));
+  console.log(`wrote ${join(outDir, out.guide.slug)}.json`);
+}
+process.exit(0);
