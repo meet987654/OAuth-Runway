@@ -78,6 +78,8 @@ export const Step = z.object({
 export const Stage = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
+  /** Short label used in wait breakdowns ("preliminary up to 2 + functional up to 10"). Defaults to id. */
+  short_name: z.string().min(1).optional(),
   who: z.enum(["agent", "you", "provider"]),
   /** Stages in "first_connection" make up clock 1; every applicable stage makes up clock 2. */
   phase: z.enum(["first_connection", "production"]),

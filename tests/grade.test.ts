@@ -173,7 +173,7 @@ describe("long waits, up-to waits, supersedes", () => {
     const r = computeGrade(g);
     expect(r.time_to_production.approval_wait_days).toEqual([0, 84]);
     expect(r.time_to_production.approval_wait_max_only).toBe(true);
-    expect(r.time_to_production.approval_wait_label).toBe("up to 12 weeks");
+    expect(r.time_to_production.approval_wait_label).toBe("up to 12 weeks (a up to 2 + b up to 10)");
   });
 
   it("supersedes: when both stages count, only the superseding one is summed", () => {
@@ -188,6 +188,35 @@ describe("long waits, up-to waits, supersedes", () => {
     expect(computeGrade(g, ["send", "read"]).time_to_production.approval_wait_days).toEqual([42, 42]);
     expect(computeGrade(g, ["send", "read"]).counted_stages).toEqual(["register", "restr"]);
     expect(computeGrade(g, ["send"]).time_to_production.approval_wait_days).toEqual([14, 14]);
+  });
+
+  it("effort floor: a superseding stage with null or lower effort shows the replaced stage's effort", () => {
+    const mk = (own: [number, number] | null) =>
+      guide({
+        stages: [
+          stage({ id: "register", hours: [1, 1] }),
+          stage({ id: "sens", phase: "production", hours: [3, 8], only_for_tiers: ["sensitive"] }),
+          stage({ id: "restr", phase: "production", hours: own, only_for_tiers: ["restricted"], supersedes: { stages: ["sens"], evidence: unc() } }),
+        ],
+        scopes: [scope("read", "restricted", true)],
+      });
+    const nul = computeGrade(mk(null));
+    expect(nul.active_hours).toEqual([4, 9]);
+    expect(nul.time_to_production.label).toBe("at least 4 h, plus unstated");
+    expect(computeGrade(mk([1, 2])).active_hours).toEqual([4, 9]); // lower own effort is raised to the floor
+    expect(computeGrade(mk([5, 20])).active_hours).toEqual([6, 21]); // higher own effort stands
+  });
+
+  it("tie-break: a driver tied to a required step beats an optional one at the same level", () => {
+    const g = guide({ scopes: [scope("Mail.Read (application)", "admin", false)] }, { kind: c("light_review" as const), required_for_production: c(false) });
+    expect(computeGrade(g).reason).toBe("Scope Mail.Read (application): each customer's admin has to consent.");
+  });
+
+  it("no breakdown for a single up-to part or a fully stated range", () => {
+    const one = guide({ stages: [stage({ id: "register" }), stage({ id: "b", phase: "production", wait: { up_to: 70 } })] });
+    expect(computeGrade(one).time_to_production.approval_wait_label).toBe("up to 10 weeks");
+    const ranges = guide({ stages: [stage({ id: "register" }), stage({ id: "a", phase: "production", wait: [2, 5] }), stage({ id: "b", phase: "production", wait: [14, 14] })] });
+    expect(computeGrade(ranges).time_to_production.approval_wait_label).toBe("2–3 weeks");
   });
 
   it("no-driver grade A is marked unconfirmed when the no-review claim is inferred", () => {

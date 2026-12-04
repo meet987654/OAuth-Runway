@@ -7,7 +7,7 @@ const GRADES: Grade[] = ["A", "B", "C", "D", "E"];
 export const LONG_WAIT_DAYS = 28;
 
 /** One reason that pushes the grade up. The highest level wins; ties keep insertion order. */
-export type Driver = { level: number; reason: string; uncertain: boolean };
+export type Driver = { level: number; reason: string; uncertain: boolean; /** tied to something optional (e.g. optional listing) */ optional?: boolean };
 
 export type Clock = {
   active_hours: Range;
@@ -77,27 +77,62 @@ export function formatWait(range: Range, maxOnly: boolean): string {
 
 const formatStageWait = (w: Wait) => (isUpTo(w) ? formatWait([0, w.up_to], true) : formatDays(w));
 
-function sumHours(rs: (Range | null)[]) {
+/** Effort of one counted stage. `floor` = the stated effort is missing, so the replaced stage's effort is a lower bound. */
+type Hours = { range: Range | null; floor?: Range };
+
+function sumHours(hs: Hours[]) {
   let lo = 0, hi = 0, unknown = false;
-  for (const r of rs) {
-    if (r === null) unknown = true;
-    else { lo += r[0]; hi += r[1]; }
+  for (const h of hs) {
+    if (h.range !== null) { lo += h.range[0]; hi += h.range[1]; }
+    else {
+      unknown = true;
+      if (h.floor) { lo += h.floor[0]; hi += h.floor[1]; }
+    }
   }
   return { range: [round(lo), round(hi)] as Range, unknown };
 }
 
-function sumWaits(ws: (Wait | null)[]) {
-  let lo = 0, hi = 0, unknown = false, maxOnly = false;
-  for (const w of ws) {
-    if (w === null) unknown = true;
-    else if (isUpTo(w)) { hi += w.up_to; if (w.up_to > 0) maxOnly = true; }
-    else { lo += w[0]; hi += w[1]; }
-  }
-  return { range: [round(lo), round(hi)] as Range, unknown, maxOnly };
+/** A superseding stage's effort is never shown smaller than the stage(s) it replaces. */
+function effectiveHours(st: Stage, guide: Guide): Hours {
+  const own = st.active_hours.value;
+  const replaced = (st.supersedes?.stages ?? [])
+    .map((id) => guide.stages.find((s) => s.id === id)?.active_hours.value)
+    .filter((r): r is Range => Array.isArray(r));
+  if (replaced.length === 0) return { range: own };
+  const floor: Range = [Math.max(...replaced.map((r) => r[0])), Math.max(...replaced.map((r) => r[1]))];
+  if (own === null) return { range: null, floor };
+  return { range: [Math.max(own[0], floor[0]), Math.max(own[1], floor[1])] };
 }
 
-function clockLabel(hours: Range, wait: Range, maxOnly: boolean, unknown: boolean): string {
-  const base = wait[1] === 0 ? formatHours(hours) : `${formatWait(wait, maxOnly)} wait + ${formatHours(hours)} of work`;
+type WaitPart = { name: string; wait: Wait };
+
+function sumWaits(stages: Stage[]) {
+  let lo = 0, hi = 0, unknown = false, maxOnly = false;
+  const parts: WaitPart[] = [];
+  for (const st of stages) {
+    const w = st.wait_days.value;
+    if (w === null) { unknown = true; continue; }
+    if (maxOf(w) > 0) parts.push({ name: st.short_name ?? st.id, wait: w });
+    if (isUpTo(w)) { hi += w.up_to; if (w.up_to > 0) maxOnly = true; }
+    else { lo += w[0]; hi += w[1]; }
+  }
+  return { range: [round(lo), round(hi)] as Range, unknown, maxOnly, parts };
+}
+
+/** "up to 12 weeks (preliminary up to 2 + functional up to 10)": parts in the total's unit. Only when a max-only total sums 2+ parts. */
+export function waitText(range: Range, maxOnly: boolean, parts: WaitPart[]): string {
+  const total = formatWait(range, maxOnly);
+  if (!maxOnly || parts.length < 2) return total;
+  const weeks = range[1] >= 14;
+  const n = (d: number) => (weeks ? (d < 7 ? `${d} days` : String(Math.round(d / 7))) : String(d));
+  const part = (p: WaitPart) => (isUpTo(p.wait) ? `${p.name} up to ${n(p.wait.up_to)}` : `${p.name} ${n(p.wait[0])}–${n(p.wait[1])}`);
+  return `${total} (${parts.map(part).join(" + ")})`;
+}
+
+function clockLabel(hours: Range, hoursUnknown: boolean, wait: string, waitZero: boolean, unknown: boolean): string {
+  // With an unstated effort, only the low end is meaningful: "at least 3.95 h".
+  const h = hoursUnknown ? `at least ${formatHours([hours[0], hours[0]])}` : formatHours(hours);
+  const base = waitZero ? h : `${wait} wait + ${h} of work`;
   return unknown ? `${base}, plus unstated` : base;
 }
 
@@ -125,7 +160,7 @@ export function applicableStages(guide: Guide, scopes: Scope[]): Stage[] {
 function kindDriver(kind: ReviewKind, required: boolean, approvalWait: string): Omit<Driver, "uncertain"> | null {
   if (kind === "closed") return { level: 4, reason: "Closed: invite-only or no public OAuth for third-party apps." };
   if (kind === "none") return null;
-  if (!required) return { level: 1, reason: `Self-serve; ${KIND_LABEL[kind].toLowerCase()} is optional and not needed for production.` };
+  if (!required) return { level: 1, optional: true, reason: `Self-serve; ${KIND_LABEL[kind].toLowerCase()} is optional and not needed for production.` };
   const level = kind === "optional_listing" || kind === "light_review" ? 1 : kind === "app_review" ? 2 : 3;
   const what = level === 1 ? `Self-serve with ${KIND_LABEL[kind].toLowerCase()} before production` : `${KIND_LABEL[kind]} required before production`;
   return { level, reason: `${what}; ${approvalWait}.` };
@@ -134,7 +169,7 @@ function kindDriver(kind: ReviewKind, required: boolean, approvalWait: string): 
 function scopeDriver(s: Scope): Omit<Driver, "uncertain"> | null {
   if (s.tier === "partner") return { level: 3, reason: `Scope ${s.name} is only available through a partner programme.` };
   if (!s.triggers_review.value) {
-    return s.tier === "admin" ? { level: 1, reason: `Scope ${s.name} needs an admin of each customer org to consent.` } : null;
+    return s.tier === "admin" ? { level: 1, reason: `Scope ${s.name}: each customer's admin has to consent.` } : null;
   }
   switch (s.tier) {
     case "restricted":
@@ -187,15 +222,15 @@ export function computeGrade(guide: Guide, selectedScopes?: string[]): GradeResu
   const first = stages.filter((s) => s.phase === "first_connection");
   const prod = stages.filter((s) => s.phase === "production");
 
-  const fh = sumHours(first.map((s) => s.active_hours.value));
-  const fw = sumWaits(first.map((s) => s.wait_days.value));
-  const ph = sumHours(stages.map((s) => s.active_hours.value));
-  const pw = sumWaits(stages.map((s) => s.wait_days.value));
-  const aw = sumWaits(prod.map((s) => s.wait_days.value));
+  const fh = sumHours(first.map((s) => effectiveHours(s, guide)));
+  const fw = sumWaits(first);
+  const ph = sumHours(stages.map((s) => effectiveHours(s, guide)));
+  const pw = sumWaits(stages);
+  const aw = sumWaits(prod);
   const approvalWait =
     aw.range[1] === 0 && aw.unknown ? "wait not stated"
     : aw.range[1] === 0 ? "no stated wait"
-    : `stated wait ${formatWait(aw.range, aw.maxOnly)}${aw.unknown ? " plus unstated stages" : ""}`;
+    : `stated wait ${waitText(aw.range, aw.maxOnly, aw.parts)}${aw.unknown ? " plus unstated stages" : ""}`;
 
   const drivers: Driver[] = [];
   const kd = kindDriver(r.kind.value, r.required_for_production.value, approvalWait);
@@ -214,7 +249,8 @@ export function computeGrade(guide: Guide, selectedScopes?: string[]): GradeResu
       drivers.push({ level: 3, reason: `${st.title}: stated wait ${formatStageWait(w)}, over ${LONG_WAIT_DAYS / 7} weeks.`, uncertain: isUncertain(st.wait_days.evidence) });
   }
 
-  drivers.sort((a, b) => b.level - a.level);
+  // Highest level wins; on a tie, a driver tied to a required step beats an optional one; then insertion order.
+  drivers.sort((a, b) => b.level - a.level || Number(a.optional ?? false) - Number(b.optional ?? false));
   const top = drivers[0];
   const grade = GRADES[top?.level ?? 0] as Grade;
   let reason: string;
@@ -230,13 +266,13 @@ export function computeGrade(guide: Guide, selectedScopes?: string[]): GradeResu
     drivers,
     time_to_first_connection: {
       active_hours: fh.range, wait_days: fw.range, wait_max_only: fw.maxOnly, unknown: fh.unknown || fw.unknown,
-      label: clockLabel(fh.range, fw.range, fw.maxOnly, fh.unknown || fw.unknown),
+      label: clockLabel(fh.range, fh.unknown, waitText(fw.range, fw.maxOnly, fw.parts), fw.range[1] === 0, fh.unknown || fw.unknown),
     },
     time_to_production: {
       active_hours: ph.range, wait_days: pw.range, wait_max_only: pw.maxOnly, unknown: ph.unknown || pw.unknown,
-      label: clockLabel(ph.range, pw.range, pw.maxOnly, ph.unknown || pw.unknown),
+      label: clockLabel(ph.range, ph.unknown, waitText(pw.range, pw.maxOnly, pw.parts), pw.range[1] === 0, ph.unknown || pw.unknown),
       approval_wait_days: aw.range, approval_wait_max_only: aw.maxOnly, approval_wait_unknown: aw.unknown,
-      approval_wait_label: aw.range[1] === 0 && aw.unknown ? "not stated" : formatWait(aw.range, aw.maxOnly) + (aw.unknown ? ", plus unstated" : ""),
+      approval_wait_label: aw.range[1] === 0 && aw.unknown ? "not stated" : waitText(aw.range, aw.maxOnly, aw.parts) + (aw.unknown ? ", plus unstated" : ""),
     },
     active_hours: ph.range,
     confidence: computeConfidence(guide),

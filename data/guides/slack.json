@@ -211,6 +211,7 @@
       ],
       "id": "marketplace-preliminary",
       "title": "Slack Marketplace preliminary review",
+      "short_name": "preliminary",
       "who": "provider",
       "phase": "production",
       "active_hours": {
@@ -254,6 +255,7 @@
       ],
       "id": "marketplace-functional",
       "title": "Slack Marketplace functional review",
+      "short_name": "functional",
       "who": "provider",
       "phase": "production",
       "active_hours": {

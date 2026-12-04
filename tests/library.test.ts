@@ -29,7 +29,8 @@ describe("library guides", () => {
     const r = computeGrade(Guide.parse(guides.slack));
     expect(r.grade).toBe("D");
     expect(r.reason).toBe("Slack Marketplace functional review: stated wait up to 10 weeks, over 4 weeks.");
-    expect(r.time_to_production.approval_wait_label).toBe("up to 12 weeks");
+    expect(r.time_to_production.approval_wait_label).toBe("up to 12 weeks (preliminary up to 2 + functional up to 10)");
+    expect(r.time_to_production.label).toMatch(/^up to 12 weeks \(preliminary up to 2 \+ functional up to 10\) wait \+ at least /);
     for (const d of r.drivers) expect(d.reason).not.toMatch(/days/);
   });
 
@@ -54,6 +55,21 @@ describe("library guides", () => {
         expect(s.wait_days.evidence.estimate).toBeUndefined();
       }
     expect(n).toBe(25);
+  });
+
+  it("superseding effort is never smaller: gmail.readonly effort >= gmail.send effort, shown as a floor", () => {
+    const g = Guide.parse(guides.gmail);
+    const send = computeGrade(g, ["gmail.send"]);
+    const read = computeGrade(g, ["gmail.readonly"]);
+    expect(read.active_hours[0]).toBeGreaterThanOrEqual(send.active_hours[0]);
+    expect(read.active_hours[1]).toBeGreaterThanOrEqual(send.active_hours[1]);
+    expect(read.time_to_production.label).toBe("6 weeks wait + at least 3.95 h of work, plus unstated");
+  });
+
+  it("Microsoft + Mail.Read (application): reason says each customer's admin has to consent", () => {
+    const r = computeGrade(Guide.parse(guides["microsoft-outlook"]), ["User.Read (delegated)", "Mail.Read (application)"]);
+    expect(r.grade).toBe("B");
+    expect(r.reason).toBe("Scope Mail.Read (application): each customer's admin has to consent.");
   });
 
   it("Microsoft: an application (admin) permission counts the customer admin-consent stage", () => {
