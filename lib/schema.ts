@@ -130,6 +130,8 @@ export const Guide = z
   provider_email_draft: z.string().optional(),
   /** Set when the agent ran out of budget and published what it had. */
   partial: z.boolean().optional(),
+  /** Sections the model couldn't produce (rate limit, unparseable output); their content is missing, not guessed. */
+  sections_failed: z.array(z.object({ section: z.string(), reason: z.string() })).optional(),
   generated: z.object({
     by: z.enum(["library", "agent"]),
     model: z.string().optional(),

@@ -22,7 +22,7 @@ export type RunTrace = {
   steps: StepEvent[];
   urls: string[];
   tool_calls: { tool: string; input: string; ok: boolean; note: string; ms: number }[];
-  tokens: { input: number; output: number; cache_read: number };
+  tokens: { input: number; output: number; cache_read: number; by_model: Record<string, { input: number; output: number; calls: number }> };
   ms: number;
   model: string;
   created_at: number;

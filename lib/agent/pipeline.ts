@@ -1,29 +1,37 @@
 /**
- * resolve -> discover -> probe -> extract -> verify -> grade -> save
- * Code owns the control flow and every rule about evidence; the model only reads pages and fills a draft.
+ * resolve -> discover -> probe -> extract (4 sections) -> verify -> grade -> save
+ * Free-tier design: discovery is code (fixed searches, official domains, verbatim passages), and extraction is
+ * four small structured-output calls merged in code. The model never chooses what to fetch.
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { randomUUID } from "node:crypto";
 import { computeGrade, type GradeResult } from "../grade";
 import { Guide } from "../schema";
 import { checkComposio } from "./composio";
-import { DraftSchema, draftToGuide, ResolveSchema, slugify, type Downgrade, type MapContext, type Resolution } from "./draft";
-import type { Llm } from "./llm";
-import type { RunTrace, StepEvent, Store } from "./store";
-import { Budget, BudgetExceeded, DEFAULT_BUDGET, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type ProbeResult, type Searcher } from "./tools";
-import { verifyGuide, type VerifyReport } from "./verify";
+import { extractPassages, MAX_DOC_PAGES, officialDomains, pickPages, searchQueries, sectionSources, type Passage } from "./discover";
+import {
+  draftToGuide, EvidenceMapper, mergeSections, REQUIRED_SECTIONS, ResolveSchema, SECTIONS, slugify,
+  type Downgrade, type MapContext, type Resolution, type SectionName, type SectionOut,
+} from "./draft";
+import { ModelOutputError, ModelRateLimitError, type Llm } from "./llm";
 import { safeFetch } from "./net";
 import { redactIds } from "./redact";
+import type { RunTrace, StepEvent, Store } from "./store";
+import { Budget, BudgetExceeded, DEFAULT_BUDGET, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type Page, type ProbeResult, type SearchHit, type Searcher } from "./tools";
+import { verifyGuide, type VerifyReport } from "./verify";
 
 export const NOT_FOUND_MESSAGE = "couldn't identify this app";
 /** What the UI shows instead of a grade when no guide could be built. */
 export const FAILED_MESSAGE = "Couldn't build a guide";
 export const CACHE_MS = 24 * 60 * 60 * 1000;
+/** Passage budget per section call (~1.5K tokens); halved on the one retry after unparseable output. */
+export const SECTION_SOURCE_CHARS = 6_000;
+const SECTION_ORDER: SectionName[] = ["review", "setup", "scopes", "limits"];
 
 export const normKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export type RunDeps = {
-  llm: Llm;
+  models: { resolve: Llm; extract: Llm };
   store: Store;
   fetcher?: Fetcher;
   searcher?: Searcher;
@@ -35,10 +43,10 @@ export type RunDeps = {
 
 export type RunOutcome = {
   status: "done" | "partial" | "not_found" | "error" | "cached" | "failed";
-  /** Why the run failed (status failed/error), already redacted. */
-  reason?: string;
   slug: string | null;
   message?: string;
+  /** Why the run failed (status failed/error), already redacted. */
+  reason?: string;
   guide?: Guide;
   grade?: GradeResult;
   verify?: VerifyReport;
@@ -50,47 +58,30 @@ export type RunOutcome = {
 
 const RESOLVE_SYSTEM = `You identify which software product a short query names, for a tool that explains how to set up OAuth for that product.
 Set is_real_app=true only if the query clearly names a real, existing software product or online service (use the search results and what you reliably know). Invented or unrecognisable names, random words and non-software things are false: do not guess.
-For real apps give the official homepage, the developer documentation URL, hostnames likely to serve OAuth (e.g. accounts.example.com, login.example.com, api.example.com), and likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho", "googledrive").`;
+For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
 
-const DISCOVER_SYSTEM = `You research how a third-party developer gets OAuth working for a given app so their users can connect it. Use the tools to read OFFICIAL pages (the provider's own docs and developer site; Composio's docs for Composio specifics).
-Find, in this order: (1) whether third-party developers can register a public OAuth app at all; (2) how to register an OAuth app and where the developer console is; (3) the scopes and which ones need review; (4) any app review, marketplace, verification or partner programme, and whether it is required to let any user connect (and any stated waiting times); (5) test-mode user caps, paid-plan requirements, regional data centres or other gotchas.
-Rules: fetch at most 8 pages; prefer one good page over many; call probe_oauth once on the provider's OAuth/OIDC host (or the authorize URL you found); call check_console once on the developer console URL. Never try to sign in or submit anything. When you have enough, stop calling tools and reply with one short paragraph saying what you found and which URLs hold it.`;
+const RULES = `Use ONLY the <source> passages below. Evidence rules:
+- kind "sourced" only with a verbatim quote (1-2 sentences, under 300 characters) copied exactly from a passage, and source_url exactly that passage's url.
+- otherwise kind "uncertain" with a short note; source_url may name the page that lacks the fact, or null.
+- never "tested". Never invent waiting times: wait_days.value is null unless a passage states it; if only a maximum is stated, max_only true and lo null.
+- active_hours is your own small estimate of hands-on hours (kind uncertain).
+Keep it short: at most 6 items per list.`;
 
-const EXTRACT_SYSTEM = `You turn research notes into a JSON draft of an OAuth setup guide. Every claim carries evidence.
-Evidence rules (strict):
-- kind "sourced" ONLY when you copy a verbatim quote (1-2 sentences, under 300 characters, exactly as written on the page) from one of the <source> blocks, and source_url is that block's url, character for character. Never paraphrase inside quote.
-- Otherwise kind "uncertain" with a note saying what is inferred or missing. Never use "tested": probe results are added by code.
-- Never invent waiting times. If the official page doesn't state a wait, wait_days.value is null. If it states only a maximum ("up to 10 days"), set max_only true and lo null.
-- active_hours is your own estimate of hands-on hours for that stage (providers don't state it): give a small range and kind "uncertain".
-Content rules:
-- public_third_party_oauth: false when third-party developers cannot register an OAuth app that ANY user of the provider can authorize (only API keys / personal tokens, invite-only, or no public API). Then keep stages minimal, review.kind is irrelevant (code sets "closed"), and write provider_email_draft asking for access.
-- review.kind: none | optional_listing (a marketplace listing exists but isn't needed) | light_review | app_review | verification | partner_program | closed. required_for_production says whether review is needed before users outside your own account/org can connect.
-- Stages: first_connection = what's needed to connect your own account (register app, set redirect URI, test). production = what's needed before any user can connect. Mark optional stages. Use only_for_tiers when a stage applies only to sensitive/restricted/admin/partner scopes.
-- Scopes: list the main ones a typical agent needs (read + write), tier basic unless the provider marks them sensitive/restricted/admin-only/partner-only.
-- gotchas: regional data centres, token expiry, test-mode limits, redirect URI rules, PKCE, anything that commonly breaks a first connection.
-- you_do: the steps the human must do that an agent cannot (sign in, create the app, paste the client secret into Composio, submit review).
-- If Composio has managed OAuth for this app, the first_connection can use it; if not, the user brings their own OAuth app and sets Composio's redirect URI https://backend.composio.dev/api/v3/toolkits/auth/callback.`;
-
-const TOOLS: Anthropic.Beta.BetaTool[] = [
-  {
-    name: "search", description: "Web search. Returns titles, URLs and snippets.", strict: true,
-    input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
-  },
-  {
-    name: "fetch_page", description: "Fetch a public web page and return its visible text (max 30k chars). Repeat fetches of the same URL are free.", strict: true,
-    input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"], additionalProperties: false },
-  },
-  {
-    name: "probe_oauth",
-    description: "Without any account: GET the OIDC/OAuth discovery documents on a host or issuer, then call its authorize endpoint with a dummy client_id and record the status, final URL and error text. Pass authorize_url if you found one in the docs and the host has no discovery document.",
-    strict: true,
-    input_schema: { type: "object", properties: { domain_or_issuer: { type: "string" }, authorize_url: { type: ["string", "null"] } }, required: ["domain_or_issuer", "authorize_url"], additionalProperties: false },
-  },
-  {
-    name: "check_console", description: "Load the developer console URL and report whether it loads, needs sign-in, or asks for business/work-email details. Never signs in.", strict: true,
-    input_schema: { type: "object", properties: { url: { type: "string" } }, required: ["url"], additionalProperties: false },
-  },
-];
+const SECTION_SYSTEM: Record<SectionName, string> = {
+  setup: `Section: SETUP (first connection). ${RULES}
+public_third_party_oauth: can a third-party developer register an OAuth app that ANY user of the provider can authorize? false only if a passage shows API keys/personal tokens only, invite-only/partner-only access, or no public API; then cite that page.
+stages: what the developer does to connect their own account (register the app, set the redirect URI; with no Composio-managed app that is Composio's https://backend.composio.dev/api/v3/toolkits/auth/callback; test). who is you/agent/provider.
+you_do: the steps the human must do (sign in, create the app, paste the client secret into Composio).`,
+  scopes: `Section: SCOPES. ${RULES}
+List the main scopes an agent needs (read and write). tier is basic unless a passage marks a scope sensitive, restricted, admin-only or partner-only. triggers_review true only if a passage says the scope needs review or approval.`,
+  review: `Section: REVIEW (production). ${RULES}
+review.required_for_production: is a review, approval or listing needed before users outside the developer's own account can connect?
+review.kind: none | optional_listing (a marketplace listing exists but isn't needed) | light_review | app_review | verification | partner_program | closed.
+security_assessment, paid_tier_required, test_mode_user_cap (null if not stated).
+stages: production steps only (review, marketplace listing, verification) with stated waits only. provider_email_draft: null unless access is invite-only or partner-only.`,
+  limits: `Section: LIMITS AND GOTCHAS. ${RULES}
+requirements: account or plan prerequisites. gotchas: rate limits, token expiry, regional data centres or API domains, redirect URI rules. blockers: symptom, cause, fix for common first-connection errors.`,
+};
 
 // ---------------------------------------------------------------- run
 
@@ -98,6 +89,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const now = deps.now ?? Date.now;
   const limits = { ...DEFAULT_BUDGET, ...deps.budget };
   const budget = new Budget(limits, now);
+  const deadline = budget.start + limits.ms;
   const fetcher = deps.fetcher ?? safeFetch;
   const tb = new Toolbox(budget, fetcher, deps.searcher, () => new Date(now()));
   const runId = randomUUID();
@@ -106,6 +98,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const probes: ProbeResult[] = [];
   let consoleCheck: ConsoleCheck | null = null;
   const extraUrls: string[] = [];
+  const byModel: RunTrace["tokens"]["by_model"] = {};
   let stepStart = now();
 
   const emit = (step: string, status: StepEvent["status"], detail: string) => {
@@ -114,24 +107,33 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     steps.push(e);
     deps.onEvent?.(e);
   };
-  const trace = (status: RunTrace["status"], slug: string | null, appKey: string | null): RunTrace => ({
+  const trace = (status: RunTrace["status"], slug: string | null, appKey: string | null, reason?: string): RunTrace => ({
     id: runId, query, query_key: normKey(query), app_key: appKey, status, slug, steps,
+    ...(reason ? { reason: redactIds(reason) } : {}),
     urls: [...new Set([...tb.log.filter((l) => l.tool !== "search").map((l) => l.input), ...extraUrls])],
     tool_calls: tb.log,
-    tokens: { input: budget.inputTokens, output: budget.outputTokens, cache_read: budget.cacheReadTokens },
-    ms: budget.elapsed(), model: deps.llm.model, created_at: now(),
+    tokens: { input: budget.inputTokens, output: budget.outputTokens, cache_read: budget.cacheReadTokens, by_model: byModel },
+    ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model])].join(" + "), created_at: now(),
   });
-  const usage = (m: Anthropic.Beta.BetaMessage) => budget.addUsage(m.usage);
+  const usage = (model: string, m: Anthropic.Beta.BetaMessage) => {
+    budget.addUsage(m.usage);
+    const u = (byModel[model] ??= { input: 0, output: 0, calls: 0 });
+    u.input += (m.usage.input_tokens ?? 0) + (m.usage.cache_read_input_tokens ?? 0);
+    u.output += m.usage.output_tokens ?? 0;
+    u.calls++;
+  };
   const llmTimeout = (cap: number) => Math.max(1_000, Math.min(cap, budget.remainingMs()));
+  const finish = async (status: RunTrace["status"], appKey: string | null, reason: string, message: string): Promise<RunOutcome> => {
+    const t = trace(status, null, appKey, reason);
+    await deps.store.saveRun(t);
+    return { status: status as RunOutcome["status"], slug: null, message, reason: redactIds(reason), trace: t };
+  };
 
   if (query.length < 2) {
     emit("resolve", "error", NOT_FOUND_MESSAGE);
-    const t = trace("not_found", null, null);
-    await deps.store.saveRun(t);
-    return { status: "not_found", slug: null, message: NOT_FOUND_MESSAGE, trace: t };
+    return finish("not_found", null, "query too short", NOT_FOUND_MESSAGE);
   }
 
-  // Cache by normalised query.
   if (deps.useCache !== false) {
     const hit = await deps.store.findFresh({ query_key: normKey(query) }, now() - CACHE_MS);
     if (hit && !hit.guide.partial) {
@@ -140,33 +142,31 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     }
   }
 
-  // ---------------- resolve
-  emit("resolve", "start", query);
+  // ---------------- resolve (small model)
+  emit("resolve", "start", `${query} (${deps.models.resolve.model})`);
   let resolution: Resolution;
   try {
-    const hits = await tb.search(`${query} developer API OAuth`, 5).catch(() => []);
-    const r = await deps.llm.parse({
+    const hits = await tb.search(`${query} developer API OAuth`, 5).catch(() => [] as SearchHit[]);
+    const r = await deps.models.resolve.parse({
       system: RESOLVE_SYSTEM,
-      messages: [{ role: "user", content: `Query: ${JSON.stringify(query)}\n\nSearch results:\n${hits.length ? hits.map((h) => `- ${h.title} | ${h.url} | ${h.description.slice(0, 200)}`).join("\n") : "(none)"}` }],
-      schema: ResolveSchema, effort: "low", maxTokens: 2_000, timeoutMs: llmTimeout(30_000),
+      messages: [{ role: "user", content: `Query: ${JSON.stringify(query)}\n\nSearch results:\n${hits.length ? hits.map((h) => `- ${h.title} | ${h.url} | ${h.description.slice(0, 160)}`).join("\n") : "(none)"}` }],
+      schema: ResolveSchema, effort: "low", maxTokens: 1_500, timeoutMs: llmTimeout(30_000), deadline,
+      onWait: (ms, why) => emit("resolve", "info", `waiting ${Math.ceil(ms / 1000)} s: ${why}`),
     });
-    usage(r.message);
+    usage(deps.models.resolve.model, r.message);
     if (!r.parsed) throw new Error("resolve returned no JSON");
     resolution = r.parsed;
   } catch (e) {
     emit("resolve", "error", (e as Error).message);
-    const t = trace("error", null, null);
-    await deps.store.saveRun(t);
-    return { status: "error", slug: null, message: (e as Error).message, trace: t };
+    return finish("error", null, `resolve failed: ${(e as Error).message}`, "run failed");
   }
   if (!resolution.is_real_app) {
     emit("resolve", "done", `${NOT_FOUND_MESSAGE}: ${resolution.reason}`);
-    const t = trace("not_found", null, null);
-    await deps.store.saveRun(t);
-    return { status: "not_found", slug: null, message: NOT_FOUND_MESSAGE, trace: t };
+    return finish("not_found", null, resolution.reason, NOT_FOUND_MESSAGE);
   }
   const appKey = normKey(resolution.app_name);
-  emit("resolve", "done", `${resolution.app_name} (${resolution.homepage ?? "no homepage"})`);
+  const domains = officialDomains(resolution);
+  emit("resolve", "done", `${resolution.app_name}; official domains: ${domains.join(", ") || "none"}`);
 
   if (deps.useCache !== false) {
     const hit = await deps.store.findFresh({ app_key: appKey }, now() - CACHE_MS);
@@ -178,140 +178,156 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     }
   }
 
-  // ---------------- discover
-  emit("discover", "start", "Composio toolkit page, then the provider's docs");
+  // ---------------- discover (code, not a model loop)
   let stopped: string | null = null;
-  const composio: { composio: Guide["composio"]; tried: string[] } = await checkComposio(resolution.composio_slug_guesses.length ? resolution.composio_slug_guesses : [resolution.app_name], fetcher, () => new Date(now()), () => budget.takePage())
-    .catch((e: Error) => { if (e instanceof BudgetExceeded) stopped = e.message; return { composio: { managed_oauth: { value: false, evidence: { kind: "uncertain" as const, note: `Composio check failed: ${e.message}` } } }, tried: [] as string[] }; });
+  emit("discover", "start", "Composio toolkit page");
+  const composio: { composio: Guide["composio"]; tried: string[] } = await checkComposio(
+    resolution.composio_slug_guesses.length ? resolution.composio_slug_guesses : [resolution.app_name], fetcher, () => new Date(now()), () => budget.takePage(),
+  ).catch((e: Error) => {
+    if (e instanceof BudgetExceeded) stopped = e.message;
+    return { composio: { managed_oauth: { value: false, evidence: { kind: "uncertain" as const, note: `Composio check failed: ${redactIds(e.message)}` } } }, tried: [] as string[] };
+  });
   extraUrls.push(...composio.tried);
   emit("discover", "info", composio.composio.toolkit_slug
     ? `Composio toolkit "${composio.composio.toolkit_slug}": managed OAuth ${composio.composio.managed_oauth.value ? "available" : "not available (bring your own app)"}`
     : "no Composio toolkit page found");
 
-  const discoverDeadline = budget.start + limits.ms * 0.55;
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{
-    role: "user",
-    content: `App: ${resolution.app_name}\nHomepage: ${resolution.homepage ?? "unknown"}\nDeveloper docs: ${resolution.developer_docs_url ?? "unknown"}\nLikely OAuth hosts: ${resolution.oauth_hosts.join(", ") || "unknown"}\nComposio: ${composio.composio.toolkit_slug ? `toolkit ${composio.composio.toolkit_slug}, managed OAuth ${composio.composio.managed_oauth.value ? "yes" : "no"}` : "no toolkit page found"}\n\nResearch it.`,
-  }];
-  const runTool = async (b: Anthropic.Beta.BetaToolUseBlock): Promise<string> => {
-    const input = b.input as Record<string, string | null>;
-    switch (b.name) {
-      case "search": return JSON.stringify(await tb.search(String(input.query ?? "")));
-      case "fetch_page": {
-        const p = await tb.fetchPage(String(input.url ?? ""));
-        return `URL: ${p.finalUrl}\nHTTP ${p.status}${p.truncated ? " (truncated)" : ""}\n\n${p.text}`;
-      }
-      case "probe_oauth": {
-        const r = await tb.probeOAuth(String(input.domain_or_issuer ?? ""), input.authorize_url);
-        probes.push(r);
-        return JSON.stringify(r);
-      }
-      case "check_console": {
-        const c = await tb.checkConsole(String(input.url ?? ""));
-        consoleCheck ??= c;
-        return JSON.stringify(c);
-      }
-      default: throw new Error(`unknown tool ${b.name}`);
-    }
-  };
-  try {
-    for (let turn = 0; turn < 10 && !stopped; turn++) {
-      if (now() > discoverDeadline) { stopped = "discover time slice used"; break; }
-      budget.checkTokens();
-      const m = await deps.llm.turn({ system: DISCOVER_SYSTEM, messages, tools: TOOLS, effort: "low", maxTokens: 4_000, timeoutMs: llmTimeout(Math.max(5_000, discoverDeadline - now())) });
-      usage(m);
-      messages.push({ role: "assistant", content: m.content });
-      const uses = m.content.filter((c): c is Anthropic.Beta.BetaToolUseBlock => c.type === "tool_use");
-      if (m.stop_reason !== "tool_use" || uses.length === 0) break;
-      const results = await Promise.all(uses.map(async (u): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
-        try {
-          return { type: "tool_result", tool_use_id: u.id, content: await runTool(u) };
-        } catch (e) {
-          if (e instanceof BudgetExceeded) stopped = e.message;
-          return { type: "tool_result", tool_use_id: u.id, is_error: true, content: e instanceof BudgetExceeded ? `${e.message}: stop calling tools.` : `error: ${(e as Error).message}` };
-        }
-      }));
-      messages.push({ role: "user", content: results });
-      emit("discover", "info", uses.map((u) => `${u.name}(${Object.values(u.input as object).filter(Boolean).join(", ")})`).join("; "));
-    }
-  } catch (e) {
-    stopped = e instanceof BudgetExceeded ? e.message : `discover failed: ${(e as Error).message}`;
-  }
-  emit("discover", stopped ? "error" : "done", `${tb.pages.size ? new Set([...tb.pages.values()].map((p) => p.url)).size : 0} pages read${stopped ? `; stopped: ${stopped}` : ""}`);
+  const queries = searchQueries(resolution.app_name);
+  const results = await Promise.all(queries.map((q) => tb.search(q, 8).catch((e: Error) => {
+    emit("discover", "error", `search "${q}": ${e.message}`);
+    return [] as SearchHit[];
+  })));
+  queries.forEach((q, i) => emit("discover", "info", `search "${q}": ${results[i]!.length} results, ${pickPages({ ...resolution, developer_docs_url: null }, [results[i]!], 99).picked.length} official`));
+  const { picked, dropped } = pickPages(resolution, results, MAX_DOC_PAGES);
+  emit("discover", "info", `picked ${picked.length} official pages (dropped ${dropped.length} off-domain results): ${picked.join(" , ")}`);
 
-  // ---------------- probe (deterministic fallback when the model didn't probe)
+  const pages: Page[] = [];
+  await Promise.all(picked.map(async (url) => {
+    try {
+      pages.push(await tb.fetchPage(url));
+    } catch (e) {
+      if (e instanceof BudgetExceeded) stopped ??= e.message;
+      emit("discover", "error", `fetch ${url}: ${(e as Error).message}`);
+    }
+  }));
+  const okPages = pages.filter((p) => p.status < 400);
+  const passages: Passage[] = okPages.flatMap((p) => extractPassages(p));
+  for (const p of okPages) {
+    const mine = passages.filter((x) => x.url === p.url);
+    emit("discover", "info", `${p.url}: HTTP ${p.status}, ${mine.length} passages, ${mine.reduce((a, x) => a + x.text.length, 0)} chars`);
+  }
+  for (const p of pages.filter((x) => x.status >= 400)) emit("discover", "info", `${p.url}: HTTP ${p.status} (not used)`);
+  if (resolution.developer_console_url) {
+    try {
+      consoleCheck = await tb.checkConsole(resolution.developer_console_url);
+    } catch (e) {
+      if (e instanceof BudgetExceeded) stopped ??= e.message;
+    }
+  }
+  emit("discover", "done", `${okPages.length} pages, ${passages.length} passages${consoleCheck ? `; console ${consoleCheck.loads ? "loads" : "doesn't load"}, sign-in ${consoleCheck.sign_in_required ? "required" : "not detected"}` : ""}`);
+
+  // ---------------- probe
   emit("probe", "start", "OAuth discovery + authorize endpoint with a dummy client");
-  if (probes.length === 0) {
-    for (const host of resolution.oauth_hosts.slice(0, 2)) {
-      try {
-        const r = await tb.probeOAuth(host);
-        probes.push(r);
-        if (r.metadata || r.authorize) break;
-      } catch (e) {
-        if (e instanceof BudgetExceeded) { stopped ??= e.message; break; }
-      }
+  for (const host of resolution.oauth_hosts.slice(0, 2)) {
+    try {
+      const r = await tb.probeOAuth(host);
+      probes.push(r);
+      if (r.metadata || r.authorize) break;
+    } catch (e) {
+      if (e instanceof BudgetExceeded) { stopped ??= e.message; break; }
     }
   }
   emit("probe", probes.length ? "done" : "skip", probes.length
     ? probes.map((p) => `${p.target}: ${p.metadata ? "discovery found" : "no discovery doc"}, authorize ${p.authorize ? (p.authorize.status ?? p.authorize.error) : "not probed"}`).join("; ")
     : "no OAuth host to probe");
 
-  // ---------------- extract
-  const generated: Guide["generated"] = { by: "agent", model: deps.llm.model, at: new Date(now()).toISOString(), run_id: runId };
+  // ---------------- extract: four small calls
+  const generated: Guide["generated"] = { by: "agent", model: deps.models.extract.model, at: new Date(now()).toISOString(), run_id: runId };
   const ctx: MapContext = { slug: slugify(resolution.app_name), resolution, composio: composio.composio, pages: tb.pages.values(), probes, consoleCheck, generated };
-  emit("extract", "start", "draft guide JSON");
-  let guide: Guide | null = null;
-  let downgrades: Downgrade[] = [];
-  let lastExtractError: string | null = null;
-  const seen = new Set<string>();
-  const sources = [...tb.pages.values()].filter((p) => !seen.has(p.url) && seen.add(p.url))
-    .map((p) => `<source url="${p.url}" status="${p.status}">\n${p.text}\n</source>`).join("\n\n");
-  const notes = messages.slice(1).flatMap((m) => (m.role === "assistant" && Array.isArray(m.content) ? m.content : []))
-    .filter((c): c is Anthropic.Beta.BetaTextBlock => (c as { type: string }).type === "text").map((c) => c.text).join("\n");
-  const extractMsgs: Anthropic.Beta.BetaMessageParam[] = [{
-    role: "user",
-    content: `App: ${resolution.app_name}\nComposio: ${JSON.stringify(composio.composio)}\nProbe results (code adds these as tested evidence; don't restate them as sourced): ${JSON.stringify(probes).slice(0, 4_000)}\nConsole check: ${JSON.stringify(consoleCheck)}\nResearcher notes: ${notes.slice(0, 3_000) || "(none)"}\n\n${sources || "(no pages were fetched: every claim must be uncertain)"}`,
-  }];
-  for (let attempt = 1; attempt <= 2 && !guide; attempt++) {
-    if (budget.remainingMs() < 5_000) { stopped ??= "budget exceeded: time"; budget.exceeded.push("time"); break; }
+  const mapper = new EvidenceMapper(tb.pages.values());
+  const out: Partial<SectionOut> = {};
+  const failed: { section: SectionName; reason: string }[] = [];
+  const header = `App: ${resolution.app_name}\nComposio: ${composio.composio.toolkit_slug ? `toolkit ${composio.composio.toolkit_slug}, managed OAuth ${composio.composio.managed_oauth.value ? "yes" : "no (bring your own app)"}` : "no toolkit page"}\n\n`;
+
+  for (const section of SECTION_ORDER) {
+    emit("extract", "start", `${section} (${deps.models.extract.model})`);
+    if (budget.remainingMs() < 10_000) {
+      failed.push({ section, reason: "run budget used up" });
+      stopped ??= "budget exceeded: time";
+      emit("extract", "error", `${section}: skipped, run budget used up`);
+      continue;
+    }
+    const call = async (chars: number, extra = ""): Promise<unknown> => {
+      const sources = sectionSources(passages, section, chars);
+      const r = await deps.models.extract.parse({
+        system: SECTION_SYSTEM[section],
+        messages: [{ role: "user", content: `${header}${sources || "(no passages matched this section: every claim must be uncertain)"}${extra}` }],
+        schema: SECTIONS[section] as never,
+        effort: "low", maxTokens: 3_000, timeoutMs: llmTimeout(60_000), deadline,
+        onWait: (ms, why) => emit("extract", "info", `${section}: waiting ${Math.ceil(ms / 1000)} s: ${why}`),
+      });
+      usage(deps.models.extract.model, r.message);
+      if (!r.parsed) throw new ModelOutputError("no JSON returned");
+      return r.parsed;
+    };
+    let retried = false;
     try {
-      budget.checkTokens();
-      const r = await deps.llm.parse({ system: EXTRACT_SYSTEM, messages: extractMsgs, schema: DraftSchema, effort: "medium", maxTokens: 16_000, timeoutMs: llmTimeout(60_000) });
-      usage(r.message);
-      if (!r.parsed) throw new Error("no JSON returned");
-      const mapped = draftToGuide(r.parsed, ctx);
-      const v = Guide.safeParse(mapped.guide);
-      if (!v.success) throw new Error(`Guide validation: ${v.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-      if (mapped.unbackedClosed && attempt === 1) throw new Error("public_third_party_oauth is false but its evidence.source_url is not one of the fetched <source> urls. Cite the fetched page that shows there is no public third-party OAuth (kind sourced with a verbatim quote, or uncertain with that page as source_url).");
-      guide = v.data;
-      downgrades = mapped.downgrades;
-      if (mapped.unbackedClosed) { stopped ??= "no-public-OAuth claim not backed by a fetched page"; emit("extract", "error", "grade E is not backed by any fetched page: guide marked partial"); }
+      let result: unknown;
+      try {
+        result = await call(SECTION_SOURCE_CHARS);
+      } catch (e) {
+        if (!(e instanceof ModelOutputError)) throw e;
+        emit("extract", "error", `${section}: ${e.message.slice(0, 300)}; retrying once with a shorter prompt`);
+        retried = true;
+        result = await call(SECTION_SOURCE_CHARS / 2);
+      }
+      // Grade E needs a fetched page behind "no public OAuth"; one retry with that feedback if it isn't.
+      if (section === "setup" && !retried) {
+        const s = result as SectionOut["setup"];
+        if (s.public_third_party_oauth.value === false && !mapper.fetchedOk(s.public_third_party_oauth.evidence.source_url ?? undefined)) {
+          emit("extract", "error", `${section}: "no public OAuth" not backed by a fetched page; retrying once`);
+          retried = true;
+          result = await call(SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the source page that shows it (sourced with a verbatim quote, or uncertain with that url), or set it true if no passage shows it.`);
+        }
+      }
+      (out as Record<string, unknown>)[section] = result;
+      emit("extract", "done", `${section}: ok`);
     } catch (e) {
-      if (e instanceof BudgetExceeded) { stopped ??= e.message; break; }
-      lastExtractError = (e as Error).message.slice(0, 300);
-      emit("extract", "error", `attempt ${attempt}: ${lastExtractError}`);
-      extractMsgs.push({ role: "assistant", content: "(previous output rejected)" }, { role: "user", content: `Your previous output was rejected: ${(e as Error).message.slice(0, 500)}. Output the full JSON again, fixing that.` });
+      const reason = e instanceof ModelRateLimitError ? `model rate limit (${e.message})`
+        : e instanceof ModelOutputError ? `model output could not be parsed${retried ? " after one retry" : ""} (${e.message.slice(0, 200)})`
+        : (e as Error).message;
+      failed.push({ section, reason: redactIds(reason) });
+      emit("extract", "error", `${section}: marked uncertain: ${reason}`);
     }
   }
-  if (!guide) {
-    // No guide and no grade: placeholder values must never reach the grader.
-    const reason = redactIds(`extraction failed: ${lastExtractError ?? stopped ?? "no valid JSON"}`);
-    emit("extract", "error", reason);
-    emit("grade", "skip", `${FAILED_MESSAGE}: not graded`);
-    const t = trace("failed", null, appKey);
-    t.reason = reason;
-    await deps.store.saveRun(t);
-    return { status: "failed", slug: null, message: FAILED_MESSAGE, reason, trace: t };
+
+  const missingRequired = REQUIRED_SECTIONS.filter((s) => !out[s]);
+  if (missingRequired.length) {
+    const reason = `extraction failed: ${missingRequired.map((s) => `${s} section: ${failed.find((f) => f.section === s)?.reason ?? "missing"}`).join("; ")}`;
+    emit("grade", "skip", `${FAILED_MESSAGE}: not graded (${missingRequired.join(", ")} missing)`);
+    return finish("failed", appKey, reason, FAILED_MESSAGE);
   }
+
+  const mapped = draftToGuide(mergeSections({ setup: out.setup!, review: out.review!, scopes: out.scopes, limits: out.limits }), ctx);
+  const valid = Guide.safeParse({ ...mapped.guide, ...(failed.length ? { sections_failed: failed } : {}) });
+  if (!valid.success) {
+    const reason = `extraction failed: Guide validation: ${valid.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`;
+    emit("grade", "skip", `${FAILED_MESSAGE}: not graded`);
+    return finish("failed", appKey, reason, FAILED_MESSAGE);
+  }
+  const guide = valid.data;
+  const downgrades = mapped.downgrades;
+  if (mapped.unbackedClosed) { stopped ??= "no-public-OAuth claim not backed by a fetched page"; emit("extract", "error", "grade E is not backed by any fetched page: guide marked partial"); }
+  if (failed.length) stopped ??= `sections missing: ${failed.map((f) => f.section).join(", ")}`;
   if (downgrades.length) emit("extract", "info", `${downgrades.length} claims made uncertain before verify (${[...new Set(downgrades.map((d) => d.reason))].join("; ")})`);
-  emit("extract", "done", `${guide.stages.length} stages, ${guide.scopes.length} scopes`);
+  emit("extract", "done", `merged: ${guide.stages.length} stages, ${guide.scopes.length} scopes, ${guide.gotchas.length} gotchas${failed.length ? `; missing: ${failed.map((f) => f.section).join(", ")}` : ""}`);
 
   // ---------------- verify
   emit("verify", "start", "re-fetching every source_url");
-  const report = await verifyGuide(guide, fetcher, { deadline: budget.start + limits.ms, now });
+  const report = await verifyGuide(guide, fetcher, { deadline, now });
   extraUrls.push(...report.urls);
-  if (report.skipped) { stopped ??= "budget exceeded: time (verify)"; if (!budget.exceeded.includes("time")) budget.exceeded.push("time"); }
-  emit("verify", "done", `${report.checked} sourced claims checked on ${report.urls.length} URLs: ${report.found} found, ${report.downgraded.length} downgraded${report.skipped ? `, ${report.skipped} not re-fetched in time` : ""}`);
+  if (report.skipped) stopped ??= "budget exceeded: time (verify)";
+  emit("verify", "done", `${report.checked} sourced claims on ${report.urls.length} URLs: ${report.found} found, ${report.downgraded.length} downgraded${report.skipped ? `, ${report.skipped} not re-fetched in time` : ""}`);
 
   // ---------------- grade
   if (stopped) guide.partial = true;
@@ -321,7 +337,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   // ---------------- save
   const status = guide.partial ? "partial" : "done";
   await deps.store.saveGuide({ slug: guide.slug, app_key: appKey, guide, created_at: now() });
-  emit("save", "done", `${guide.slug}${guide.partial ? " (partial)" : ""}`);
+  emit("save", "done", `${guide.slug}${guide.partial ? ` (partial: ${stopped})` : ""}`);
   const t = trace(status, guide.slug, appKey);
   await deps.store.saveRun(t);
   return { status, slug: guide.slug, guide, grade, verify: report, downgrades, trace: t };

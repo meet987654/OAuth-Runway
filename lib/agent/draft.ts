@@ -24,6 +24,8 @@ export const ResolveSchema = z.object({
   app_name: z.string(),
   homepage: z.string().nullable(),
   developer_docs_url: z.string().nullable(),
+  developer_console_url: z.string().nullable().describe("Where developers register OAuth apps, if known"),
+  official_domains: z.array(z.string()).describe("The provider's own registrable domains for docs and developer pages, e.g. pipedrive.com, zoho.com"),
   oauth_hosts: z.array(z.string()).describe("Hostnames likely to serve OAuth/OIDC (e.g. accounts.example.com)"),
   composio_slug_guesses: z.array(z.string()).describe("Likely Composio toolkit slugs, lowercase with underscores, e.g. zoho, pipedrive"),
 });
@@ -59,6 +61,38 @@ export const DraftSchema = z.object({
   provider_email_draft: z.string().nullable(),
 });
 export type Draft = z.infer<typeof DraftSchema>;
+
+// ---------------------------------------------------------------- sections (free-tier extraction: 4 small calls)
+
+const D = DraftSchema.shape;
+export const SECTIONS = {
+  setup: z.object({ public_third_party_oauth: D.public_third_party_oauth, stages: D.stages, you_do: D.you_do }),
+  scopes: z.object({ scopes: D.scopes }),
+  review: z.object({ review: D.review, stages: D.stages, provider_email_draft: D.provider_email_draft }),
+  limits: z.object({ requirements: D.requirements, gotchas: D.gotchas, blockers: D.blockers }),
+} as const;
+export type SectionName = keyof typeof SECTIONS;
+export type SectionOut = { [K in SectionName]: z.infer<(typeof SECTIONS)[K]> };
+/** setup and review decide the grade; without them the run fails rather than grade placeholders. */
+export const REQUIRED_SECTIONS: SectionName[] = ["setup", "review"];
+
+/** Merge section outputs into one Draft. Missing optional sections contribute nothing (and are listed as failed). */
+export function mergeSections(s: { setup: SectionOut["setup"]; review: SectionOut["review"]; scopes?: SectionOut["scopes"]; limits?: SectionOut["limits"] }): Draft {
+  return {
+    public_third_party_oauth: s.setup.public_third_party_oauth,
+    stages: [
+      ...s.setup.stages.map((x) => ({ ...x, phase: "first_connection" as const })),
+      ...s.review.stages.map((x) => ({ ...x, phase: "production" as const })),
+    ],
+    you_do: s.setup.you_do,
+    scopes: s.scopes?.scopes ?? [],
+    review: s.review.review,
+    provider_email_draft: s.review.provider_email_draft,
+    requirements: s.limits?.requirements ?? [],
+    gotchas: s.limits?.gotchas ?? [],
+    blockers: s.limits?.blockers ?? [],
+  };
+}
 
 // ---------------------------------------------------------------- helpers
 

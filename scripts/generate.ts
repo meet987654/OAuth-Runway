@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { collectEvidence } from "../lib/grade";
-import { getLlm } from "../lib/agent/llm";
+import { getModels } from "../lib/agent/llm";
 import { runAgent } from "../lib/agent/pipeline";
 import { getStore } from "../lib/agent/store";
 import { firecrawlSearcher } from "../lib/agent/tools";
@@ -17,11 +17,11 @@ const outDir = args.includes("--out") ? args[args.indexOf("--out") + 1]! : null;
 if (!query) throw new Error('usage: pnpm generate "App name" [--no-cache] [--out dir]');
 
 const store = await getStore();
-const llm = await getLlm();
-console.log(`model: ${llm.model} | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
+const models = await getModels();
+console.log(`provider: ${models.provider} | resolve: ${models.resolve.model} | extract: ${models.extract.model} | budget: ${models.budgetMs / 1000} s | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
 console.log(`query: ${JSON.stringify(query)}\n`);
 const out = await runAgent(query, {
-  llm, store,
+  models, store, budget: { ms: models.budgetMs },
   searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
   useCache: !args.includes("--no-cache"),
   onEvent: (e) => console.log(`[${(e.ms ?? 0).toString().padStart(6)} ms] ${e.step.padEnd(8)} ${e.status.padEnd(5)} ${e.detail}`),
@@ -38,7 +38,8 @@ if (out.guide && out.grade) {
   console.log(`confidence: ${out.grade.confidence.label} (${out.grade.confidence.note})`);
 }
 const t = out.trace;
-console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in (${t.tokens.cache_read} cache read) + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
+console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
+for (const [m, u] of Object.entries(t.tokens.by_model)) console.log(`  ${m}: ${u.calls} calls, ${u.input} in + ${u.output} out`);
 if (outDir && out.guide) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${out.guide.slug}.json`), JSON.stringify(out.guide, null, 2));

@@ -27,10 +27,20 @@ pnpm dev                    # POST /api/generate {query} -> SSE
   - `verify.ts`: re-fetches every quote.
   - `store.ts`: Postgres via Drizzle, or SQLite.
 
+## Free-tier design
+
+The live runs use Groq's free tier, which allows 8,000 tokens per minute per model. The pipeline is built to fit that limit (see docs/CORRECTIONS.md, entry 10).
+
+- **Discovery is code, not an LLM tool loop.** It runs four fixed searches: `<app> OAuth app register`, `<app> OAuth scopes`, `<app> app review OR verification OR marketplace` and `<app> API rate limits`. Only results on the provider's official domains are kept, plus docs.composio.dev. The official domains come from the resolve step. At most 6 pages are fetched. The code keeps only the verbatim lines around OAuth terms, up to about 1,500 tokens per page. Because the quotes are copied straight from the page text, the verifier can find them again.
+- **Extraction is four small calls:** setup, scopes, review, and limits/gotchas. Each stays under about 4K tokens and uses a strict JSON schema; the results are merged in code. Setup and review are required, so if either fails the run is marked failed and gets no grade. If scopes or limits fails, that section is listed in `sections_failed` and the guide is partial.
+- **One model per step.** Resolve uses `openai/gpt-oss-20b` and extraction uses `openai/gpt-oss-120b`. Groq sets limits per model, so the two steps don't share a token budget.
+- **Pacing.** The client counts each model's tokens over the last minute and waits before sending when a call wouldn't fit. On a 429 it waits for `retry-after` once. If the retry also fails, the section is marked uncertain ("model rate limit"). On `output_parse_failed`, it retries once with a shorter prompt. Nothing loops, and every wait is streamed to the UI as a step event.
+- **240 s budget** per run on the free tier, because pacing needs the time. It is 90 s with Anthropic, and `RUN_BUDGET_MS` overrides either.
+
 ## Budgets
 
-- **Time:** 90 s per run.
-- **Page fetches:** at most 12, counting docs pages, the console check and the Composio toolkit page.
+- **Time:** 90 s per run (240 s on Groq's free tier).
+- **Page fetches:** at most 12, counting docs pages (up to 6 from search), the console check and the Composio toolkit page.
 - **Probe requests:** capped separately at 8.
 - **Verifier:** its re-fetches only revisit pages already read in the run, so they aren't counted again.
 - **Over budget:** the guide is saved with `partial: true`.
