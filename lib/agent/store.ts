@@ -40,6 +40,8 @@ export interface Store {
   saveRun(r: RunTrace): Promise<void>;
   /** A finished guide for this normalised app name or query, newer than `since` (ms epoch). */
   findFresh(key: { app_key?: string; query_key?: string }, since: number): Promise<SavedGuide | null>;
+  /** Most recent generated guides, newest first. */
+  listGuides(limit: number): Promise<SavedGuide[]>;
 }
 
 // ---------------------------------------------------------------- tables
@@ -91,6 +93,9 @@ async function sqliteStore(url: string): Promise<Store> {
       const [row] = await db.select().from(sGuides).where(eq(sGuides.slug, slug)).limit(1);
       return row ? toSaved(row) : null;
     },
+    async listGuides(limit) {
+      return (await db.select().from(sGuides).orderBy(desc(sGuides.created_at)).limit(limit)).map(toSaved);
+    },
     async saveRun(r) {
       await db.insert(sRuns).values(runRow(r)).onConflictDoNothing();
     },
@@ -128,6 +133,9 @@ async function postgresStore(url: string): Promise<Store> {
       const [row] = await db.select().from(pGuides).where(eq(pGuides.slug, slug)).limit(1);
       return row ? toSaved(row) : null;
     },
+    async listGuides(limit) {
+      return (await db.select().from(pGuides).orderBy(desc(pGuides.created_at)).limit(limit)).map(toSaved);
+    },
     async saveRun(r) {
       await db.insert(pRuns).values(runRow(r)).onConflictDoNothing();
     },
@@ -158,6 +166,7 @@ export function memoryStore(): Store & { guides: Map<string, SavedGuide>; runs: 
     guides, runs,
     async saveGuide(g) { guides.set(g.slug, structuredClone(g)); },
     async getGuide(slug) { return guides.get(slug) ?? null; },
+    async listGuides(limit) { return [...guides.values()].sort((a, b) => b.created_at - a.created_at).slice(0, limit); },
     async saveRun(r) { runs.push(structuredClone(r)); },
     async findFresh(key, since) {
       const byApp = [...guides.values()].filter((g) => key.app_key && g.app_key === key.app_key && g.created_at > since).sort((a, b) => b.created_at - a.created_at)[0];
