@@ -2,7 +2,9 @@ import { z } from "zod";
 import { getModels } from "@/lib/agent/llm";
 import { CACHE_MS, normKey, runAgent } from "@/lib/agent/pipeline";
 import { clientIp, RateLimiter } from "@/lib/agent/ratelimit";
+import { quotaFor } from "@/lib/agent/quota";
 import { getStore } from "@/lib/agent/store";
+import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { firecrawlScraper, firecrawlSearcher } from "@/lib/agent/tools";
 
 export const runtime = "nodejs";
@@ -30,10 +32,21 @@ export async function POST(req: Request) {
     });
   }
 
-  const rl = limiter.take(clientIp(req.headers));
-  if (!rl.ok) return Response.json({ error: `rate limit: 5 runs per hour; retry in ${rl.retryAfter}s` }, { status: 429, headers: { "retry-after": String(rl.retryAfter) } });
   if (!process.env.ANTHROPIC_API_KEY && !process.env.GROQ_API_KEY) return Response.json({ error: "server has no model key (ANTHROPIC_API_KEY or GROQ_API_KEY)" }, { status: 503 });
   const models = await getModels();
+
+  // Free-tier quota: answer "busy" before using the visitor's run allowance; nothing runs, nothing is saved.
+  const busy = await quotaFor(store, [models.resolve.model, models.extract.model, ...(models.extractAlt ? [models.extractAlt.model] : [])], process.env.FIRECRAWL_API_KEY, models.provider === "groq")().catch(() => null);
+  if (busy) {
+    const [lib, gen] = await Promise.all([libraryGuides(), recentGenerated(6)]);
+    const guides = [...lib.map((g) => ({ slug: g.slug, app_name: g.app_name })), ...gen.map((g) => ({ slug: g.slug, app_name: g.guide.app_name }))];
+    return new Response(sse({ step: "quota", status: "error", detail: busy.reasons.join("; ") }) + sse({ busy: true, message: busy.message, retry_in_s: busy.retry_in_ms === null ? null : Math.ceil(busy.retry_in_ms / 1000), guides }), {
+      headers: { "content-type": "text/event-stream", "cache-control": "no-store" },
+    });
+  }
+
+  const rl = limiter.take(clientIp(req.headers));
+  if (!rl.ok) return Response.json({ error: `rate limit: 5 runs per hour; retry in ${rl.retryAfter}s` }, { status: 429, headers: { "retry-after": String(rl.retryAfter) } });
 
   const enc = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -49,7 +62,8 @@ export async function POST(req: Request) {
           onEvent: (e) => send({ step: e.step, status: e.status, detail: e.detail, ms: e.ms }),
           useCache: !force,
         });
-        if (out.status === "not_found") send({ error: out.message, not_found: true });
+        if (out.status === "busy") send({ busy: true, message: out.message, retry_in_s: out.retry_in_ms == null ? null : Math.ceil(out.retry_in_ms / 1000), guides: [] });
+        else if (out.status === "not_found") send({ error: out.message, not_found: true });
         else if (out.status === "failed") send({ failed: true, message: out.message, reason: out.reason });
         else if (out.slug) send({ slug: out.slug, partial: out.status === "partial", grade: out.grade?.grade, not_graded: out.not_graded, grade_range: out.grade_range?.label });
         else send({ error: out.message ?? "run failed" });

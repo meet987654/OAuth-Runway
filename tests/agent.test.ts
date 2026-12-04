@@ -11,7 +11,7 @@ import { NOT_SUPPORTED, SupportSchema, quoteDurations, waitSupported } from "@/l
 import { cleanText } from "@/lib/text";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
-import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
+import { Budget, DEFAULT_BUDGET, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
 import { QUOTE_NOT_FOUND, verifyGuide } from "@/lib/agent/verify";
 import { resultHeadline } from "@/lib/ui/result";
 import { computeGrade, gradeRange } from "@/lib/grade";
@@ -116,13 +116,12 @@ const run = (llm: Llm, extra: Partial<Parameters<typeof runAgent>[1]> = {}) =>
 // ---------------------------------------------------------------- discovery
 
 describe("deterministic discovery", () => {
-  it("uses the ten fixed queries, review-gate queries early", () => {
+  it("uses five fixed queries (+1 for resolve = 6 searches), review-gate queries early", () => {
     expect(searchQueries("Pipedrive")).toEqual([
       "Pipedrive OAuth app register", "Pipedrive app review OR verification OR marketplace", "Pipedrive OAuth scopes",
-      "Pipedrive publish app marketplace requirements", "Pipedrive API rate limits", "Pipedrive app approval process public app",
-      "Pipedrive partner program app listing review", "Pipedrive marketplace publish app review OR approval OR listing",
-      "Pipedrive developer API", "Pipedrive public API discontinued OR deprecated",
+      "Pipedrive app approval process public app", "Pipedrive API rate limits",
     ]);
+    expect(DEFAULT_BUDGET.searches).toBe(6);
   });
 
   it("marketplace / partner / app-directory hosts from resolve count as official", () => {
@@ -679,6 +678,38 @@ describe("range needs sourced setup (Netflix)", () => {
     expect(out.grade_range).toBeUndefined();
     expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
     expect(out.guide!.unknowns!.map((x) => x.field)).toContain("stages");
+  });
+});
+
+// ---------------------------------------------------------------- quota + alternating models
+
+describe("quota-aware runs", () => {
+  it("busy before the run: no model call, no guide, no run saved", async () => {
+    const f = fakeLlm();
+    const store = memoryStore();
+    const out = await runAgent("Acme", { models: { resolve: f.llm, extract: f.llm }, store, fetcher: fakeFetcher(basePages).f,
+      quota: async () => ({ busy: true, message: "Free-tier quota reached. Try again in ~20 min", retry_in_ms: 1_200_000, reasons: ["openai/gpt-oss-120b returned 429"] }) });
+    expect(out).toMatchObject({ status: "busy", slug: null, message: "Free-tier quota reached. Try again in ~20 min", retry_in_ms: 1_200_000 });
+    expect(f.calls).toHaveLength(0);
+    expect(store.guides.size).toBe(0);
+    expect(store.runs).toHaveLength(0);
+  });
+
+  it("each re-run saves a new version", async () => {
+    const store = memoryStore();
+    const f = fakeLlm();
+    await runAgent("Acme", { models: { resolve: f.llm, extract: f.llm }, store, fetcher: fakeFetcher(basePages).f, useCache: false });
+    await runAgent("Acme", { models: { resolve: f.llm, extract: f.llm }, store, fetcher: fakeFetcher(basePages).f, useCache: false });
+    expect((await store.listVersions("acme")).map((v) => v.version)).toEqual([2, 1]);
+  });
+
+  it("sections alternate between the two extraction models; the trace records which filled each", async () => {
+    const f = fakeLlm();
+    const alt: Llm = { model: "qwen/qwen3.8-27b", parse: (p) => f.llm.parse(p) };
+    const out = await runAgent("Acme", { models: { resolve: f.llm, extract: f.llm, extractAlt: alt }, store: memoryStore(), fetcher: fakeFetcher(basePages).f });
+    expect(out.trace.section_models).toEqual({ review_gate: "fake-model", setup: "qwen/qwen3.8-27b", review_details: "fake-model", scopes: "qwen/qwen3.8-27b", limits: "fake-model" });
+    expect(out.trace.tokens.by_model["qwen/qwen3.8-27b"]?.calls).toBe(2);
+    expect(out.guide!.generated.model).toBe("fake-model + qwen/qwen3.8-27b");
   });
 });
 

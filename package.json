@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check-quotes": "tsx scripts/check-quotes.ts",
-    "generate": "tsx scripts/generate.ts"
+    "generate": "tsx scripts/generate.ts",
+    "pregenerate": "tsx scripts/pregenerate.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

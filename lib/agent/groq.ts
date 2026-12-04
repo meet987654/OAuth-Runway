@@ -12,6 +12,7 @@
  * - 400 output_parse_failed / schema mismatch: throws ModelOutputError (the pipeline retries once with a shorter prompt).
  * - Errors never carry the key, and org ids are redacted.
  */
+import { noteGroq } from "./quota";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm, type ParseParams } from "./llm";
@@ -20,7 +21,10 @@ import { redactIds } from "./redact";
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const GROQ_RESOLVE_MODEL = "openai/gpt-oss-20b";
 export const GROQ_EXTRACT_MODEL = "openai/gpt-oss-120b";
-const STRICT_MODELS = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
+/** Alternates extraction sections with GROQ_EXTRACT_MODEL: its own free-tier quota (30 RPM, 1K RPD, 8K TPM, 200K TPD). */
+export const GROQ_EXTRACT_ALT_MODEL = "qwen/qwen3.8-27b";
+/** Models listed under strict mode (constrained decoding) at https://console.groq.com/docs/structured-outputs. */
+const STRICT_MODELS = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
 /** Free tier, per model (console.groq.com/docs/rate-limits): gpt-oss-20b and -120b are 8K TPM. */
 export const DEFAULT_TPM = 8_000;
 /** Safety margin on the expected size of the next call (the estimate ran low: five 429s in three runs). */
@@ -226,6 +230,8 @@ export function groqLlm(
         response_format: { type: "json_schema", json_schema: { name: "output", strict: STRICT_MODELS.has(model), schema: strictJsonSchema(p.schema) } },
         max_completion_tokens: p.maxTokens,
         ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: p.effort } : {}),
+        // Qwen 3.8: thinking depth via reasoning_effort; "hidden" returns only the final answer (Groq model page).
+        ...(model.startsWith("qwen/") ? { reasoning_effort: p.effort, reasoning_format: "hidden" } : {}),
       };
       const chars = JSON.stringify(body.messages).length + JSON.stringify(body.response_format).length;
       const need = bucket.expected(chars, p.maxTokens);
@@ -244,6 +250,7 @@ export function groqLlm(
       const call = async (waitingMs: number) => {
         const r = await send(body, p.timeoutMs, ++attempt, waitingMs, p.onTiming);
         bucket.fromHeaders(r.res.headers);
+        noteGroq(model, r.res.headers, r.res.status, r.res.status === 429 ? retryAfterMs(r.res.headers, r.text) : undefined, now());
         return r;
       };
       let { res, text } = await call(waited);

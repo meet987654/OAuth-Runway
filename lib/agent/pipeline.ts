@@ -17,7 +17,8 @@ import { ModelOutputError, ModelRateLimitError, type CallTiming, type Llm } from
 import { safeFetch } from "./net";
 import { redactIds } from "./redact";
 import type { RunTrace, StepEvent, Store } from "./store";
-import { Budget, BudgetExceeded, DEFAULT_BUDGET, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type Page, type ProbeResult, type SearchHit, type Searcher } from "./tools";
+import { Budget, BudgetExceeded, DEFAULT_BUDGET, FIRECRAWL_INTERVAL_MS, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type Page, type ProbeResult, type SearchHit, type Searcher } from "./tools";
+import { persistQuota, type Busy } from "./quota";
 import { checkSupport, type SupportReport } from "./support";
 import { verifyGuide, type VerifyReport } from "./verify";
 
@@ -34,7 +35,10 @@ export const SECTION_MAX_TOKENS: Record<SectionName, number> = { review_gate: 80
 export const normKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export type RunDeps = {
-  models: { resolve: Llm; extract: Llm };
+  /** extractAlt: alternate extraction sections between extract and this model (each has its own free-tier quota). */
+  models: { resolve: Llm; extract: Llm; extractAlt?: Llm };
+  /** Pre-run quota check: a Busy result stops the run before it spends anything; nothing is saved. */
+  quota?: () => Promise<Busy | null>;
   store: Store;
   fetcher?: Fetcher;
   searcher?: Searcher;
@@ -47,7 +51,10 @@ export type RunDeps = {
 };
 
 export type RunOutcome = {
-  status: "done" | "partial" | "not_found" | "error" | "cached" | "failed";
+  status: "done" | "partial" | "not_found" | "error" | "cached" | "failed" | "busy";
+  /** status busy: free-tier quota reached; try again in about this long (null = unknown). */
+  retry_in_ms?: number | null;
+  busy_reasons?: string[];
   slug: string | null;
   message?: string;
   /** Why the run failed (status failed/error), already redacted. */
@@ -97,7 +104,19 @@ Only items the sources state; empty lists if none. requirements: account or plan
 
 // ---------------------------------------------------------------- run
 
+/** Runs the agent; the quota snapshot (rate-limit headers seen during the run) is saved whatever the outcome. */
 export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutcome> {
+  try {
+    return await runAgentInner(rawQuery, deps);
+  } finally {
+    await persistQuota(deps.store).catch(() => undefined);
+  }
+}
+
+/** Section i uses extract (even) or extractAlt (odd): review_gate, review_details and limits stay on extract. */
+export const sectionModel = (models: RunDeps["models"], i: number): Llm => (i % 2 === 1 && models.extractAlt ? models.extractAlt : models.extract);
+
+async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcome> {
   const now = deps.now ?? Date.now;
   const limits = { ...DEFAULT_BUDGET, ...deps.budget };
   const budget = new Budget(limits, now);
@@ -115,6 +134,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const timing = (step: string) => (t: CallTiming) => llmCalls.push({ step, ...t });
   const jsUrls = new Set<string>();
   let supportCheck: RunTrace["support_check"];
+  const sectionModels: Record<string, string> = {};
   let stepStart = now();
 
   const emit = (step: string, status: StepEvent["status"], detail: string) => {
@@ -131,7 +151,8 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     tokens: { input: budget.inputTokens, output: budget.outputTokens, cache_read: budget.cacheReadTokens, by_model: byModel },
     llm_calls: llmCalls,
     ...(supportCheck ? { support_check: supportCheck } : {}),
-    ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model])].join(" + "), created_at: now(),
+    ...(Object.keys(sectionModels).length ? { section_models: sectionModels } : {}),
+    ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model, ...(deps.models.extractAlt ? [deps.models.extractAlt.model] : [])])].join(" + "), created_at: now(),
   });
   const usage = (model: string, m: Anthropic.Beta.BetaMessage) => {
     budget.addUsage(m.usage);
@@ -160,11 +181,22 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     }
   }
 
+  // ---------------- quota: don't start a run that can't finish (nothing is saved)
+  if (deps.quota) {
+    const busy = await deps.quota().catch(() => null);
+    if (busy) {
+      emit("quota", "error", `${busy.message} (${busy.reasons.join("; ")})`);
+      return { status: "busy", slug: null, message: busy.message, retry_in_ms: busy.retry_in_ms, busy_reasons: busy.reasons, trace: trace("error", null, null, busy.reasons.join("; ")) };
+    }
+  }
+
   // ---------------- resolve (small model)
   emit("resolve", "start", `${query} (${deps.models.resolve.model})`);
   let resolution: Resolution;
+  let resolveHits: SearchHit[] = [];
   try {
     const hits = await tb.search(`${query} developer API OAuth`, 5).catch(() => [] as SearchHit[]);
+    resolveHits = hits;
     const r = await deps.models.resolve.parse({
       system: RESOLVE_SYSTEM,
       messages: [{ role: "user", content: `Query: ${JSON.stringify(query)}\n\nSearch results:\n${hits.length ? hits.map((h) => `- ${h.title} | ${h.url} | ${h.description.slice(0, 160)}`).join("\n") : "(none)"}` }],
@@ -212,12 +244,14 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     : "no Composio toolkit page found");
 
   const queries = searchQueries(resolution.app_name);
+  emit("discover", "info", `${queries.length} searches, spaced ${FIRECRAWL_INTERVAL_MS / 1000} s apart (Firecrawl free tier: 10/min)`);
   const results = await Promise.all(queries.map((q) => tb.search(q, 8).catch((e: Error) => {
     emit("discover", "error", `search "${q}": ${e.message}`);
     return [] as SearchHit[];
   })));
   queries.forEach((q, i) => emit("discover", "info", `search "${q}": ${results[i]!.length} results, ${pickPages({ ...resolution, developer_docs_url: null }, [results[i]!], 99).picked.length} official`));
-  const { picked, dropped } = pickPages(resolution, results, MAX_DOC_PAGES);
+  // Resolve's hits ("<app> developer API OAuth") are picked from too, after the targeted queries.
+  const { picked, dropped } = pickPages(resolution, [...results, resolveHits], MAX_DOC_PAGES);
   emit("discover", "info", `picked ${picked.length} official pages (dropped ${dropped.length} off-domain results): ${picked.join(" , ")}`);
 
   const pages: Page[] = [];
@@ -280,15 +314,18 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     : "no OAuth host to probe");
 
   // ---------------- extract: four small calls
-  const generated: Guide["generated"] = { by: "agent", model: deps.models.extract.model, at: new Date(now()).toISOString(), run_id: runId };
+  const extractModels = [...new Set(SECTION_ORDER.map((_, i) => sectionModel(deps.models, i).model))];
+  const generated: Guide["generated"] = { by: "agent", model: extractModels.join(" + "), at: new Date(now()).toISOString(), run_id: runId };
   const ctx: MapContext = { slug: slugify(resolution.app_name), resolution, composio: composio.composio, pages: tb.pages.values(), probes, consoleCheck, generated };
   const mapper = new EvidenceMapper(tb.pages.values());
   const out: Partial<SectionOut> = {};
   const failed: FailedSection[] = [];
   const header = `App: ${resolution.app_name}\nComposio: ${composio.composio.toolkit_slug ? `toolkit ${composio.composio.toolkit_slug}, managed OAuth ${composio.composio.managed_oauth.value ? "yes" : "no (bring your own app)"}` : "no toolkit page"}\n\n`;
 
-  for (const section of SECTION_ORDER) {
-    emit("extract", "start", `${section} (${deps.models.extract.model})`);
+  for (const [si, section] of SECTION_ORDER.entries()) {
+    const llm = sectionModel(deps.models, si);
+    sectionModels[section] = llm.model;
+    emit("extract", "start", `${section} (${llm.model})`);
     if (budget.remainingMs() < 10_000) {
       failed.push({ section, reason: "run budget used up" });
       stopped ??= "budget exceeded: time";
@@ -297,7 +334,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     }
     const call = async (chars: number, extra = ""): Promise<unknown> => {
       const sources = sectionSources(numbered, section, chars);
-      const r = await deps.models.extract.parse({
+      const r = await llm.parse({
         system: SECTION_SYSTEM[section],
         messages: [{ role: "user", content: `${header}${sources || "(no passages matched this section: every claim must be uncertain)"}${extra}` }],
         schema: SECTIONS[section] as never,
@@ -305,7 +342,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
         onWait: (ms, why) => emit("extract", "info", `${section}: waiting ${Math.ceil(ms / 1000)} s: ${why}`),
         onTiming: timing(section),
       });
-      usage(deps.models.extract.model, r.message);
+      usage(llm.model, r.message);
       if (!r.parsed) throw new ModelOutputError("no JSON returned");
       return r.parsed;
     };

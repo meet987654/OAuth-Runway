@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { collectEvidence } from "../lib/grade";
 import { getModels } from "../lib/agent/llm";
 import { runAgent } from "../lib/agent/pipeline";
+import { quotaFor } from "../lib/agent/quota";
 import { getStore } from "../lib/agent/store";
 import { firecrawlScraper, firecrawlSearcher } from "../lib/agent/tools";
 
@@ -18,19 +19,21 @@ if (!query) throw new Error('usage: pnpm generate "App name" [--no-cache] [--out
 
 const store = await getStore();
 const models = await getModels();
-console.log(`provider: ${models.provider} | resolve: ${models.resolve.model} | extract: ${models.extract.model} | budget: ${models.budgetMs / 1000} s | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
+console.log(`provider: ${models.provider} | resolve: ${models.resolve.model} | extract: ${models.extract.model}${models.extractAlt ? ` + ${models.extractAlt.model} (alternating)` : ""} | budget: ${models.budgetMs / 1000} s | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
 console.log(`query: ${JSON.stringify(query)}\n`);
 const out = await runAgent(query, {
   models, store, budget: { ms: models.budgetMs },
   searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
   scraper: firecrawlScraper(process.env.FIRECRAWL_API_KEY),
   useCache: !args.includes("--no-cache"),
+  quota: quotaFor(store, [models.resolve.model, models.extract.model, ...(models.extractAlt ? [models.extractAlt.model] : [])], process.env.FIRECRAWL_API_KEY, models.provider === "groq"),
   onEvent: (e) => console.log(`[${(e.ms ?? 0).toString().padStart(6)} ms] ${e.step.padEnd(8)} ${e.status.padEnd(5)} ${e.detail}`),
 });
 
 const ev = out.guide ? collectEvidence(out.guide) : [];
 console.log(`\nstatus: ${out.status}${out.message ? ` (${out.message})` : ""}`);
 if (out.reason) console.log(`reason: ${out.reason}`);
+if (out.status === "busy") console.log(`quota: ${out.busy_reasons?.join("; ")}`);
 if (out.guide) {
   if (out.grade) {
     console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
@@ -50,6 +53,7 @@ if (out.guide) {
 const t = out.trace;
 console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
 for (const [m, u] of Object.entries(t.tokens.by_model)) console.log(`  ${m}: ${u.calls} calls, ${u.input} in + ${u.output} out`);
+if (t.section_models) console.log(`sections: ${Object.entries(t.section_models).map(([s, m]) => `${s}=${m}`).join(", ")}`);
 for (const c of t.llm_calls ?? []) console.log(`  call ${c.step.padEnd(14)} #${c.attempt} ${String(c.status).padEnd(5)} waiting ${c.waiting_ms} ms | request ${c.request_ms} ms | response ${c.response_ms} ms | groq queued ${c.queued_ms ?? "?"} ms, total ${c.server_ms ?? "?"} ms${c.error ? ` | ${c.error}` : ""}`);
 if (outDir && out.guide) {
   mkdirSync(outDir, { recursive: true });

@@ -39,7 +39,9 @@ OAuth Runway takes an app name and returns a guide to getting a working OAuth in
 ### Pacing and budget
 
 - **Pacing:** `TokenBucket` in `groq.ts` reads Groq's `x-ratelimit-*` headers. It sizes the next call from real usage plus a 15% margin and waits only when that call won't fit. A 429 waits for `retry-after` once; a second 429 throws `ModelRateLimitError`.
-- **Budget:** 240 s on Groq, 12 searches, 14 page fetches, 8 probes (`tools.ts`, `DEFAULT_BUDGET`). When the budget runs out, the guide is published as `partial`.
+- **Budget:** 240 s on Groq, 6 searches (spaced 6.5 s apart, Firecrawl free tier), 14 page fetches, 8 probes (`tools.ts`, `DEFAULT_BUDGET`). When the budget runs out, the guide is published as `partial`.
+- **Quota check:** `lib/agent/quota.ts`, before resolve. Busy means the run returns `status: "busy"` and saves nothing. Snapshots are stored in the `kv` table so the CLI and the server share them (see correction 16).
+- **Models:** extraction sections alternate `openai/gpt-oss-120b` / `qwen/qwen3.8-27b` (`sectionModel` in `pipeline.ts`); the trace has `section_models`.
 
 ### Other files
 
@@ -106,19 +108,20 @@ pnpm typecheck               # tsc --noEmit
 pnpm test                    # vitest run
 pnpm generate "Pipedrive" --no-cache --out <dir>   # live run; prints steps, grade/range, evidence, support, verify, time, tokens
 pnpm check-quotes            # re-verify quotes in data/guides/*.json
+pnpm pregenerate             # Calendly, HubSpot, Asana, Pipedrive, Zoho CRM, Netflix, one at a time with pauses
 ```
 
 On Windows Git Bash, run the binaries directly: `./node_modules/.bin/tsc --noEmit`, `./node_modules/.bin/vitest run`, `./node_modules/.bin/tsx scripts/generate.ts …`.
 
 ## Environment variables (names only; see `.env.example`)
 
-`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`.
+`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_EXTRACT_ALT_MODEL` (`none` = off), `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`.
 
 The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs.db`, which is gitignored.
 
 ## Tests
 
-208 tests in 9 files (`tests/`), all passing (see the latest commit). Typecheck is clean.
+238 tests in 11 files (`tests/`), all passing (see the latest commit). Typecheck is clean. `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions.
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -139,11 +142,11 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 1. ~~The range applied even when setup had no sourced claims (Netflix "A–C").~~ Fixed in correction 15.
 2. ~~Gate quotes about listing passed as "required for production".~~ Fixed in correction 15 (`review.applies_to = "listing"`). The detection is a keyword rule, so new phrasings may slip through.
 3. ~~The support check had false negatives on unit conversions.~~ Fixed in correction 15 (waits are checked in code). Rejected claims are now ignored by the grader (`evidence.unsupported`).
-4. **Firecrawl search 429s.** About one per run on the free tier. That query is skipped and logged, not retried.
+4. **Firecrawl search 429s.** Mitigated in correction 16 (6 searches, spaced). A 429 is still skipped and logged, not retried.
 5. **One failed support batch** (Groq `json_validate_failed`) leaves its claims unchecked. There is no retry yet.
 6. **Resolve is not deterministic.** It returned `pipedrive.readme.io` in one Pipedrive run and not in the next, so the pages found vary from run to run.
 7. **Groq free tier: 8K TPM per model.** Extraction spends 40–60 s waiting on pacing. A run takes 60–95 s, and the budget is 240 s.
-8. **No UI yet**, and the API route has only been exercised through tests and the CLI.
+8. ~~No UI yet.~~ P3 done. **Qwen extraction has not been run live** (added in correction 16, after the last live runs).
 
 ## Next phase: P3 UI
 

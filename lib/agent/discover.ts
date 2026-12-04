@@ -14,18 +14,16 @@ export const MAX_DOC_PAGES = 8;
 export const PAGE_PASSAGE_CHARS = 6_000;
 export const COMPOSIO_DOCS = "docs.composio.dev";
 
-/** Order matters: pages are picked round-robin across queries, so the review-gate queries come early. */
+/**
+ * Five queries (+1 for resolve = 6 searches per run, spaced for Firecrawl's free tier). Order matters: pages are
+ * picked round-robin across queries, so the review-gate queries come early. Resolve's own hits are picked from too.
+ */
 export const searchQueries = (app: string) => [
   `${app} OAuth app register`,
   `${app} app review OR verification OR marketplace`,
   `${app} OAuth scopes`,
-  `${app} publish app marketplace requirements`,
-  `${app} API rate limits`,
   `${app} app approval process public app`,
-  `${app} partner program app listing review`,
-  `${app} marketplace publish app review OR approval OR listing`,
-  `${app} developer API`,
-  `${app} public API discontinued OR deprecated`,
+  `${app} API rate limits`,
 ];
 
 /**

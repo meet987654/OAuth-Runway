@@ -99,8 +99,10 @@ export type Models = {
   provider: "anthropic" | "groq";
   /** Small call: is this a real app, which domains. */
   resolve: Llm;
-  /** The four section extractions. */
+  /** The five section extractions. */
   extract: Llm;
+  /** Optional second extraction model: odd sections use it (its own per-model free-tier quota). */
+  extractAlt?: Llm;
   /** Run budget: 90 s on Anthropic (PRD), 240 s on Groq's free tier (TPM pacing needs the time). */
   budgetMs: number;
 };
@@ -118,11 +120,14 @@ export async function getModels(): Promise<Models> {
     return { provider, resolve: llm, extract: llm, budgetMs: Number(process.env.RUN_BUDGET_MS) || 90_000 };
   }
   if (provider === "groq") {
-    const { groqLlm, GROQ_RESOLVE_MODEL, GROQ_EXTRACT_MODEL } = await import("./groq");
+    const { groqLlm, GROQ_RESOLVE_MODEL, GROQ_EXTRACT_MODEL, GROQ_EXTRACT_ALT_MODEL } = await import("./groq");
+    // GROQ_EXTRACT_ALT_MODEL=none turns alternation off.
+    const alt = (process.env.GROQ_EXTRACT_ALT_MODEL ?? GROQ_EXTRACT_ALT_MODEL).trim();
     return {
       provider,
       resolve: groqLlm(process.env.GROQ_RESOLVE_MODEL || GROQ_RESOLVE_MODEL),
       extract: groqLlm(process.env.GROQ_MODEL || GROQ_EXTRACT_MODEL),
+      ...(alt && alt !== "none" ? { extractAlt: groqLlm(alt) } : {}),
       budgetMs: Number(process.env.RUN_BUDGET_MS) || 240_000,
     };
   }

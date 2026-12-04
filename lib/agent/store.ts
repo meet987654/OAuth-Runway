@@ -16,6 +16,8 @@ export type RunTrace = {
   query_key: string;
   app_key: string | null;
   status: "done" | "partial" | "not_found" | "error" | "failed";
+  /** Which model filled each extraction section (sections alternate between models on Groq). */
+  section_models?: Record<string, string>;
   /** Why a run failed (redacted). */
   reason?: string;
   slug: string | null;
@@ -32,16 +34,25 @@ export type RunTrace = {
   created_at: number;
 };
 
-export type SavedGuide = { slug: string; app_key: string; guide: Guide; created_at: number };
+export type SavedGuide = { slug: string; app_key: string; guide: Guide; created_at: number; /** 1 = first run for this slug; each run (incl. re-check) adds one. */ version?: number };
+export type VersionInfo = { version: number; created_at: number };
 
 export interface Store {
+  /** Saves a new version (generated guides are kept; nothing expires for display). */
   saveGuide(g: SavedGuide): Promise<void>;
-  getGuide(slug: string): Promise<SavedGuide | null>;
+  /** Latest version, or a given one. */
+  getGuide(slug: string, version?: number): Promise<SavedGuide | null>;
+  listVersions(slug: string): Promise<VersionInfo[]>;
   saveRun(r: RunTrace): Promise<void>;
   /** A finished guide for this normalised app name or query, newer than `since` (ms epoch). */
   findFresh(key: { app_key?: string; query_key?: string }, since: number): Promise<SavedGuide | null>;
-  /** Most recent generated guides, newest first. */
+  /** Most recent generated guides (latest version each), newest first. */
   listGuides(limit: number): Promise<SavedGuide[]>;
+  /** Token usage per model of runs since `since` (ms epoch): the daily-quota estimate. */
+  runTokensSince(since: number): Promise<{ created_at: number; by_model: RunTrace["tokens"]["by_model"] }[]>;
+  /** Small JSON key-value (quota snapshots). */
+  getKv<T>(key: string): Promise<T | null>;
+  setKv(key: string, value: unknown): Promise<void>;
 }
 
 // ---------------------------------------------------------------- tables
@@ -61,20 +72,34 @@ const pRuns = pgTable("runs", {
   status: pText("status").notNull(), slug: pText("slug"), trace: pText("trace").notNull(), tokens: pInt("tokens").notNull(), ms: pInt("ms").notNull(), created_at: pBig("created_at", { mode: "number" }).notNull(),
 });
 
+const sVersions = sqliteTable("guide_versions", {
+  slug: sText("slug").notNull(), version: sInt("version").notNull(), json: sText("json").notNull(), created_at: sInt("created_at").notNull(),
+});
+const pVersions = pgTable("guide_versions", {
+  slug: pText("slug").notNull(), version: pInt("version").notNull(), json: pText("json").notNull(), created_at: pBig("created_at", { mode: "number" }).notNull(),
+});
+const sKv = sqliteTable("kv", { key: sText("key").primaryKey(), json: sText("json").notNull(), updated_at: sInt("updated_at").notNull() });
+const pKv = pgTable("kv", { key: pText("key").primaryKey(), json: pText("json").notNull(), updated_at: pBig("updated_at", { mode: "number" }).notNull() });
+
 const DDL = (big: string) => [
   `CREATE TABLE IF NOT EXISTS guides (slug TEXT PRIMARY KEY, app_key TEXT NOT NULL, json TEXT NOT NULL, created_at ${big} NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS guides_app_key ON guides (app_key, created_at)`,
   `CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, query TEXT NOT NULL, query_key TEXT NOT NULL, app_key TEXT, status TEXT NOT NULL, slug TEXT, trace TEXT NOT NULL, tokens INTEGER NOT NULL, ms INTEGER NOT NULL, created_at ${big} NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS runs_query_key ON runs (query_key, created_at)`,
+  `CREATE TABLE IF NOT EXISTS guide_versions (slug TEXT NOT NULL, version INTEGER NOT NULL, json TEXT NOT NULL, created_at ${big} NOT NULL, PRIMARY KEY (slug, version))`,
+  // Guides saved before versioning become version 1.
+  `INSERT INTO guide_versions (slug, version, json, created_at) SELECT slug, 1, json, created_at FROM guides WHERE slug NOT IN (SELECT slug FROM guide_versions)`,
+  `CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, json TEXT NOT NULL, updated_at ${big} NOT NULL)`,
 ];
 
 const runRow = (r: RunTrace) => ({
   id: r.id, query: r.query, query_key: r.query_key, app_key: r.app_key, status: r.status, slug: r.slug,
   trace: JSON.stringify(r), tokens: r.tokens.input + r.tokens.output, ms: r.ms, created_at: r.created_at,
 });
-const toSaved = (row: { slug: string; app_key: string; json: string; created_at: number }): SavedGuide => ({
-  slug: row.slug, app_key: row.app_key, guide: JSON.parse(row.json) as Guide, created_at: Number(row.created_at),
+const toSaved = (row: { slug: string; app_key: string; json: string; created_at: number }, version?: number): SavedGuide => ({
+  slug: row.slug, app_key: row.app_key, guide: JSON.parse(row.json) as Guide, created_at: Number(row.created_at), ...(version ? { version } : {}),
 });
+const tokensOf = (trace: string) => (JSON.parse(trace) as RunTrace).tokens?.by_model ?? {};
 
 // ---------------------------------------------------------------- implementations
 
@@ -87,14 +112,35 @@ async function sqliteStore(url: string): Promise<Store> {
   const store: Store = {
     async saveGuide(g) {
       const row = { slug: g.slug, app_key: g.app_key, json: JSON.stringify(g.guide), created_at: g.created_at };
+      const [last] = await db.select({ v: sVersions.version }).from(sVersions).where(eq(sVersions.slug, g.slug)).orderBy(desc(sVersions.version)).limit(1);
+      await db.insert(sVersions).values({ slug: g.slug, version: (last?.v ?? 0) + 1, json: row.json, created_at: g.created_at });
       await db.insert(sGuides).values(row).onConflictDoUpdate({ target: sGuides.slug, set: row });
     },
-    async getGuide(slug) {
+    async getGuide(slug, version) {
       const [row] = await db.select().from(sGuides).where(eq(sGuides.slug, slug)).limit(1);
-      return row ? toSaved(row) : null;
+      if (!row) return null;
+      const [v] = await db.select().from(sVersions).where(version ? and(eq(sVersions.slug, slug), eq(sVersions.version, version)) : eq(sVersions.slug, slug)).orderBy(desc(sVersions.version)).limit(1);
+      if (version && !v) return null;
+      return v ? toSaved({ ...row, json: v.json, created_at: v.created_at }, v.version) : toSaved(row, 1);
+    },
+    async listVersions(slug) {
+      return (await db.select({ version: sVersions.version, created_at: sVersions.created_at }).from(sVersions).where(eq(sVersions.slug, slug)).orderBy(desc(sVersions.version)))
+        .map((r) => ({ version: r.version, created_at: Number(r.created_at) }));
     },
     async listGuides(limit) {
-      return (await db.select().from(sGuides).orderBy(desc(sGuides.created_at)).limit(limit)).map(toSaved);
+      return (await db.select().from(sGuides).orderBy(desc(sGuides.created_at)).limit(limit)).map((r) => toSaved(r));
+    },
+    async runTokensSince(since) {
+      return (await db.select({ created_at: sRuns.created_at, trace: sRuns.trace }).from(sRuns).where(gt(sRuns.created_at, since)))
+        .map((r) => ({ created_at: Number(r.created_at), by_model: tokensOf(r.trace) }));
+    },
+    async getKv(key) {
+      const [r] = await db.select().from(sKv).where(eq(sKv.key, key)).limit(1);
+      return r ? JSON.parse(r.json) : null;
+    },
+    async setKv(key, value) {
+      const row = { key, json: JSON.stringify(value), updated_at: Date.now() };
+      await db.insert(sKv).values(row).onConflictDoUpdate({ target: sKv.key, set: row });
     },
     async saveRun(r) {
       await db.insert(sRuns).values(runRow(r)).onConflictDoNothing();
@@ -127,14 +173,35 @@ async function postgresStore(url: string): Promise<Store> {
   const store: Store = {
     async saveGuide(g) {
       const row = { slug: g.slug, app_key: g.app_key, json: JSON.stringify(g.guide), created_at: g.created_at };
+      const [last] = await db.select({ v: pVersions.version }).from(pVersions).where(eq(pVersions.slug, g.slug)).orderBy(desc(pVersions.version)).limit(1);
+      await db.insert(pVersions).values({ slug: g.slug, version: (last?.v ?? 0) + 1, json: row.json, created_at: g.created_at });
       await db.insert(pGuides).values(row).onConflictDoUpdate({ target: pGuides.slug, set: row });
     },
-    async getGuide(slug) {
+    async getGuide(slug, version) {
       const [row] = await db.select().from(pGuides).where(eq(pGuides.slug, slug)).limit(1);
-      return row ? toSaved(row) : null;
+      if (!row) return null;
+      const [v] = await db.select().from(pVersions).where(version ? and(eq(pVersions.slug, slug), eq(pVersions.version, version)) : eq(pVersions.slug, slug)).orderBy(desc(pVersions.version)).limit(1);
+      if (version && !v) return null;
+      return v ? toSaved({ ...row, json: v.json, created_at: v.created_at }, v.version) : toSaved(row, 1);
+    },
+    async listVersions(slug) {
+      return (await db.select({ version: pVersions.version, created_at: pVersions.created_at }).from(pVersions).where(eq(pVersions.slug, slug)).orderBy(desc(pVersions.version)))
+        .map((r) => ({ version: r.version, created_at: Number(r.created_at) }));
     },
     async listGuides(limit) {
-      return (await db.select().from(pGuides).orderBy(desc(pGuides.created_at)).limit(limit)).map(toSaved);
+      return (await db.select().from(pGuides).orderBy(desc(pGuides.created_at)).limit(limit)).map((r) => toSaved(r));
+    },
+    async runTokensSince(since) {
+      return (await db.select({ created_at: pRuns.created_at, trace: pRuns.trace }).from(pRuns).where(gt(pRuns.created_at, since)))
+        .map((r) => ({ created_at: Number(r.created_at), by_model: tokensOf(r.trace) }));
+    },
+    async getKv(key) {
+      const [r] = await db.select().from(pKv).where(eq(pKv.key, key)).limit(1);
+      return r ? JSON.parse(r.json) : null;
+    },
+    async setKv(key, value) {
+      const row = { key, json: JSON.stringify(value), updated_at: Date.now() };
+      await db.insert(pKv).values(row).onConflictDoUpdate({ target: pKv.key, set: row });
     },
     async saveRun(r) {
       await db.insert(pRuns).values(runRow(r)).onConflictDoNothing();
@@ -159,13 +226,27 @@ async function postgresStore(url: string): Promise<Store> {
 }
 
 /** In-memory store for tests. */
-export function memoryStore(): Store & { guides: Map<string, SavedGuide>; runs: RunTrace[] } {
+export function memoryStore(): Store & { guides: Map<string, SavedGuide>; runs: RunTrace[]; versions: Map<string, SavedGuide[]>; kv: Map<string, unknown> } {
   const guides = new Map<string, SavedGuide>();
+  const versions = new Map<string, SavedGuide[]>();
+  const kv = new Map<string, unknown>();
   const runs: RunTrace[] = [];
   return {
-    guides, runs,
-    async saveGuide(g) { guides.set(g.slug, structuredClone(g)); },
-    async getGuide(slug) { return guides.get(slug) ?? null; },
+    guides, runs, versions, kv,
+    async saveGuide(g) {
+      const list = versions.get(g.slug) ?? [];
+      const saved = { ...structuredClone(g), version: list.length + 1 };
+      versions.set(g.slug, [...list, saved]);
+      guides.set(g.slug, saved);
+    },
+    async getGuide(slug, version) {
+      if (!version) return guides.get(slug) ?? null;
+      return versions.get(slug)?.find((v) => v.version === version) ?? null;
+    },
+    async listVersions(slug) { return (versions.get(slug) ?? []).map((v) => ({ version: v.version!, created_at: v.created_at })).reverse(); },
+    async runTokensSince(since) { return runs.filter((r) => r.created_at > since).map((r) => ({ created_at: r.created_at, by_model: r.tokens.by_model })); },
+    async getKv<T>(key: string) { return (kv.has(key) ? structuredClone(kv.get(key)) : null) as T | null; },
+    async setKv(key, value) { kv.set(key, structuredClone(value)); },
     async listGuides(limit) { return [...guides.values()].sort((a, b) => b.created_at - a.created_at).slice(0, limit); },
     async saveRun(r) { runs.push(structuredClone(r)); },
     async findFresh(key, since) {

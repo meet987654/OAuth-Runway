@@ -1,4 +1,5 @@
 import { htmlToText } from "../text";
+import { noteFirecrawl } from "./quota";
 import { redactIds } from "./redact";
 import { safeFetch, type SafeFetchOptions, type SafeFetchResult } from "./net";
 
@@ -12,8 +13,8 @@ export class BudgetExceeded extends Error {
 }
 
 export type BudgetLimits = { ms: number; pages: number; tokens: number; searches: number; probes: number };
-/** searches: 1 for resolve + 10 fixed discovery queries (+1 spare). pages: up to 8 docs pages + Composio, console, JS re-fetches. */
-export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 14, tokens: 400_000, searches: 12, probes: 8 };
+/** searches: 1 for resolve + 5 discovery queries (Firecrawl free tier). pages: up to 8 docs pages + Composio, console, JS re-fetches. */
+export const DEFAULT_BUDGET: BudgetLimits = { ms: 90_000, pages: 14, tokens: 400_000, searches: 6, probes: 8 };
 
 export class Budget {
   readonly start: number;
@@ -74,16 +75,41 @@ export const PROBE_CLIENT_ID = "oauth-runway-probe";
 export const PROBE_REDIRECT = "https://example.com/cb";
 const PAGE_CHARS = 30_000;
 
-/** Firecrawl v2 search. Returns [] without a key (the PRD's "fallback of none"). */
+// ---------------------------------------------------------------- Firecrawl pacing
+
+/** Firecrawl free plan: 10 requests/min per endpoint (/search, /scrape). One call every 6.5 s keeps under it. */
+export const FIRECRAWL_INTERVAL_MS = 6_500;
+
+/** Process-wide spacing per endpoint: each caller gets the next free slot, then waits for it. */
+export function slotter(intervalMs: number, now: () => number = Date.now, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))) {
+  const next = new Map<string, number>();
+  return async (endpoint: string): Promise<number> => {
+    const t = now();
+    const at = Math.max(t, next.get(endpoint) ?? 0);
+    next.set(endpoint, at + intervalMs);
+    if (at > t) await sleep(at - t);
+    return at - t;
+  };
+}
+const firecrawlSlot = slotter(FIRECRAWL_INTERVAL_MS);
+
+const retryAfter = (res: Response) => {
+  const s = Number(res.headers.get("retry-after"));
+  return Number.isFinite(s) && s > 0 ? s * 1000 : undefined;
+};
+
+/** Firecrawl v2 search. Returns [] without a key (the PRD's "fallback of none"). A 429 is recorded for the quota check. */
 export function firecrawlSearcher(apiKey: string | undefined): Searcher {
   return async (query, limit) => {
     if (!apiKey) return [];
+    await firecrawlSlot("search");
     const res = await fetch("https://api.firecrawl.dev/v2/search", {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ query, limit, sources: [{ type: "web" }] }),
       signal: AbortSignal.timeout(15_000),
     });
+    if (res.status === 429) noteFirecrawl(429, retryAfter(res));
     if (!res.ok) throw new Error(`search failed: HTTP ${res.status}`);
     const json = (await res.json()) as { data?: { web?: { title?: string; url?: string; description?: string }[] } };
     return (json.data?.web ?? []).filter((w) => w.url).map((w) => ({ title: w.title ?? "", url: w.url!, description: w.description ?? "" }));
@@ -97,12 +123,14 @@ export function firecrawlSearcher(apiKey: string | undefined): Searcher {
 export function firecrawlScraper(apiKey: string | undefined): Fetcher | undefined {
   if (!apiKey) return undefined;
   return async (url, opts) => {
+    await firecrawlSlot("scrape");
     const res = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ url, formats: ["markdown"], onlyMainContent: true }),
       signal: AbortSignal.timeout(Math.max(opts?.timeoutMs ?? 30_000, 30_000)),
     });
+    if (res.status === 429) noteFirecrawl(429, retryAfter(res));
     if (!res.ok) throw new Error(`scrape failed: HTTP ${res.status}`);
     const j = (await res.json()) as { data?: { markdown?: string; metadata?: { statusCode?: number; url?: string } } };
     return {

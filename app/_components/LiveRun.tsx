@@ -37,7 +37,7 @@ export function LiveRun({ query }: { query: string }) {
     })
       .catch((e: Error) => ({ error: e.message }) as FinalEvent)
       .then((f) => {
-        const outcome = "slug" in f ? "guide" : "error" in f && f.not_found ? "not_found" : "failed";
+        const outcome = "slug" in f ? "guide" : "error" in f && f.not_found ? "not_found" : "failed"; // busy: nothing ran
         setItems((cur) => closeOut(cur, Date.now(), outcome));
         setFinal(f);
         clearInterval(tick);
@@ -98,6 +98,26 @@ function Result({ final, resolveNote, query }: { final: FinalEvent; resolveNote:
           </div>
         </div>
         <Link href={`/guides/${final.slug}`} className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700">Open the guide →</Link>
+      </div>
+    );
+  }
+  if ("busy" in final) {
+    return (
+      <div className="mt-6 rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
+        <div className="text-lg font-semibold text-zinc-900">{final.message}</div>
+        <p className="mt-1 text-sm text-zinc-600">
+          This demo runs on free model and search tiers. Starting now would fail halfway, so nothing was run and nothing was saved.
+        </p>
+        {final.guides.length > 0 && (
+          <>
+            <div className="mt-4 text-xs font-semibold uppercase tracking-wide text-zinc-500">Meanwhile, existing guides</div>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {final.guides.map((g) => (
+                <li key={g.slug}><Link href={`/guides/${g.slug}`} className="inline-block rounded-md border border-zinc-300 px-2.5 py-1 text-sm hover:bg-zinc-50">{g.app_name}</Link></li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     );
   }

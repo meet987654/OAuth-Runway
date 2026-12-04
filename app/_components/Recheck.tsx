@@ -6,16 +6,16 @@ import { diffGuides, type DiffRow } from "@/lib/ui/view";
 import { streamRun } from "@/lib/ui/sse";
 
 export function Recheck({ guide }: { guide: Guide }) {
-  const [state, setState] = useState<{ phase: "idle" | "running" | "done" | "error"; last?: string; diff?: DiffRow[]; slug?: string; error?: string }>({ phase: "idle" });
+  const [state, setState] = useState<{ phase: "idle" | "running" | "done" | "error"; last?: string; diff?: DiffRow[]; slug?: string; version?: number; error?: string }>({ phase: "idle" });
 
   async function run() {
     setState({ phase: "running", last: "starting…" });
     const final = await streamRun(guide.app_name, { force: true, onStep: (s) => setState((p) => ({ ...p, last: `${s.step}: ${s.detail}` })) }).catch((e: Error) => ({ error: e.message }));
-    if (!("slug" in final)) return setState({ phase: "error", error: "error" in final ? final.error : final.message });
+    if (!("slug" in final)) return setState({ phase: "error", error: "busy" in final ? final.message : "error" in final ? final.error : final.message });
     const res = await fetch(`/api/guides/${final.slug}.json?generated=1`);
     if (!res.ok) return setState({ phase: "error", error: `HTTP ${res.status} loading the new guide` });
-    const fresh = ((await res.json()) as { guide: Guide }).guide;
-    setState({ phase: "done", diff: diffGuides(guide, fresh), slug: final.slug });
+    const j = (await res.json()) as { guide: Guide; version?: number };
+    setState({ phase: "done", diff: diffGuides(guide, j.guide), slug: final.slug, version: j.version });
   }
 
   return (
@@ -31,6 +31,9 @@ export function Recheck({ guide }: { guide: Guide }) {
           </div>
           {state.phase === "running" && <p className="mt-2 truncate text-xs text-zinc-500">{state.last}</p>}
           {state.phase === "error" && <p className="mt-2 text-red-700">{state.error}</p>}
+          {state.phase === "done" && state.version && (
+            <a href={`/guides/${state.slug}?v=${state.version}`} className="mt-1 block text-xs text-blue-700 underline">Saved as version {state.version}: open it</a>
+          )}
           {state.phase === "done" && (
             state.diff!.length === 0 ? <p className="mt-2 text-zinc-600">No claims changed.</p> : (
               <ul className="mt-2 space-y-2">
