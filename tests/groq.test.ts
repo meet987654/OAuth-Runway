@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DraftSchema, ResolveSchema, SECTIONS } from "@/lib/agent/draft";
-import { GroqError, groqLlm, retryAfterMs, strictJsonSchema, toChatMessages, TpmPacer } from "@/lib/agent/groq";
+import { ResolveSchema, SECTIONS } from "@/lib/agent/draft";
+import { GroqError, groqLlm, parseDuration, retryAfterMs, strictJsonSchema, toChatMessages, TokenBucket } from "@/lib/agent/groq";
 import { ModelOutputError, ModelRateLimitError } from "@/lib/agent/llm";
 
 const FAKE_KEY = ["gsk", "fake", "key"].join("_"); // built at runtime so a repo secret scan stays clean
@@ -40,7 +40,7 @@ describe("Groq adapter", () => {
 
   it("parse() sends a strict json_schema, translates usage and validates the reply with Zod", async () => {
     const { f, requests } = mockFetch([{ body: chat(JSON.stringify(RESOLVED)) }]);
-    const r = await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { pacer: new TpmPacer() }).parse(params());
+    const r = await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { bucket: new TokenBucket() }).parse(params());
     expect(r.parsed).toEqual(RESOLVED);
     expect(r.message.usage).toMatchObject({ input_tokens: 1000, cache_read_input_tokens: 200, output_tokens: 80 });
     const body = requests[0]!.body;
@@ -53,42 +53,58 @@ describe("Groq adapter", () => {
 
   it("schema mismatch -> ModelOutputError (the pipeline retries once with a shorter prompt)", async () => {
     const { f } = mockFetch([{ body: chat('{"is_real_app":"maybe"}') }]);
-    await expect(groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer() }).parse(params())).rejects.toBeInstanceOf(ModelOutputError);
+    await expect(groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket() }).parse(params())).rejects.toBeInstanceOf(ModelOutputError);
   });
 
   it("400 output_parse_failed -> ModelOutputError, not a generic error", async () => {
     const { f } = mockFetch([{ status: 400, body: { error: { message: "Failed to parse output", code: "output_parse_failed" } } }]);
-    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer() }).parse(params()).catch((e: Error) => e);
+    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket() }).parse(params()).catch((e: Error) => e);
     expect(err).toBeInstanceOf(ModelOutputError);
     expect((err as Error).message).toMatch(/output_parse_failed/);
   });
 
   it("other HTTP errors surface raw (GroqError) and never include the key", async () => {
     const { f } = mockFetch([{ status: 500, body: { error: { message: "internal" } } }]);
-    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer() }).parse(params()).catch((e: Error) => e);
+    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket() }).parse(params()).catch((e: Error) => e);
     expect(err).toBeInstanceOf(GroqError);
     expect((err as Error).message).toMatch(/Groq HTTP 500: .*internal/);
     expect((err as Error).message).not.toContain(FAKE_KEY);
   });
 
-  it("strict schema: every object requires all its properties and forbids extras (draft and every section)", () => {
-    for (const s of [DraftSchema, ResolveSchema, ...Object.values(SECTIONS)]) {
-      const js = strictJsonSchema(s as z.ZodType);
-      const bad: string[] = [];
-      const walk = (n: unknown, path: string): void => {
-        if (Array.isArray(n)) return n.forEach((x, i) => walk(x, `${path}[${i}]`));
-        if (!n || typeof n !== "object") return;
-        const o = n as Record<string, unknown>;
-        if (o.type === "object" && o.properties) {
-          const keys = Object.keys(o.properties as object).sort();
-          if (o.additionalProperties !== false || JSON.stringify([...(o.required as string[])].sort()) !== JSON.stringify(keys)) bad.push(path);
-        }
-        for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
-      };
-      walk(js, "$");
-      expect(bad).toEqual([]);
-      expect(js.$schema).toBeUndefined();
+  it("every extraction schema is strict-compatible: all properties required, additionalProperties false at every level, nullable as type [X, null]", () => {
+    const problems: string[] = [];
+    const walk = (n: unknown, path: string, sent: boolean): void => {
+      if (Array.isArray(n)) return n.forEach((x, i) => walk(x, `${path}[${i}]`, sent));
+      if (!n || typeof n !== "object") return;
+      const o = n as Record<string, unknown>;
+      if (o.type === "object" || o.properties) {
+        const keys = Object.keys((o.properties as object) ?? {});
+        const req = (o.required as string[] | undefined) ?? [];
+        for (const k of keys) if (!req.includes(k)) problems.push(`${path}.${k} not in required`);
+        if (o.additionalProperties !== false) problems.push(`${path} lacks additionalProperties: false`);
+      }
+      if (sent && o.anyOf) problems.push(`${path} uses anyOf (unknown must be type [X, "null"])`);
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`, sent);
+    };
+    for (const [name, s] of Object.entries({ ...SECTIONS, resolve: ResolveSchema })) {
+      walk(z.toJSONSchema(s as z.ZodType, { target: "draft-7" }), `${name}(zod)`, false); // the definitions themselves
+      const sent = strictJsonSchema(s as z.ZodType);
+      walk(sent, `${name}(sent)`, true); // what Groq receives
+      expect(sent.$schema).toBeUndefined();
+      expect(JSON.stringify(sent).length / 4).toBeLessThan(600); // each schema under ~600 tokens
     }
+    expect(problems).toEqual([]);
+  });
+
+  it("the walk catches a non-strict schema", () => {
+    const js = z.toJSONSchema(z.object({ a: z.string().optional() }).loose(), { target: "draft-7" }) as { required?: string[]; additionalProperties?: unknown };
+    expect(js.required ?? []).not.toContain("a");
+    expect(js.additionalProperties).not.toBe(false);
+  });
+
+  it("nullable enum is sent as type [string, null] with null in the enum", () => {
+    const js = strictJsonSchema(SECTIONS.review_gate) as { properties: { kind: { properties: { value: unknown } } } };
+    expect(js.properties.kind.properties.value).toEqual({ type: ["string", "null"], enum: ["none", "optional_listing", "light_review", "app_review", "verification", "partner_program", "closed", null] });
   });
 
   it("sends text only, system first", () => {
@@ -98,52 +114,72 @@ describe("Groq adapter", () => {
   });
 });
 
-describe("TPM pacing", () => {
-  it("TpmPacer: no wait under the limit; waits until the oldest call leaves the 60 s window", () => {
-    let t = 0;
-    const p = new TpmPacer(8_000, () => t);
-    expect(p.waitFor(3_000)).toBe(0);
-    p.record(4_000);
-    t = 10_000;
-    p.record(3_000);
-    t = 20_000;
-    expect(p.used()).toBe(7_000);
-    // 7,000 + 2,000 > 7,600 (95%): wait until the first entry (t=0) expires at 60 s
-    expect(p.waitFor(2_000)).toBe(40_000 + 250);
-    t = 61_000;
-    expect(p.used()).toBe(3_000);
-    expect(p.waitFor(2_000)).toBe(0);
+describe("TPM pacing from real numbers", () => {
+  const rl = (remaining: number, reset: string) => ({ "x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": String(remaining), "x-ratelimit-reset-tokens": reset });
+
+  it("parseDuration reads Groq's formats", () => {
+    expect(parseDuration("7.66s")).toBeCloseTo(7_660);
+    expect(parseDuration("2m59.56s")).toBeCloseTo(179_560);
+    expect(parseDuration("250ms")).toBe(250);
+    expect(parseDuration(null)).toBeNull();
   });
 
-  it("waits before sending when the model's last-minute tokens are too high, and reports the wait", async () => {
-    const c = clock(100_000);
-    const pacer = new TpmPacer(8_000, c.now);
-    pacer.record(7_500, 90_000);
-    const { f, requests } = mockFetch([{ body: chat(JSON.stringify(RESOLVED)) }]);
+  it("TokenBucket: remaining + reset headers give availability and refill rate", () => {
+    let t = 0;
+    const b = new TokenBucket(8_000, () => t);
+    expect(b.available()).toBe(8_000);
+    b.fromHeaders(new Headers(rl(4_480, "26.4s"))); // the live Pipedrive numbers: refills 133.3 tokens/s
+    expect(b.available()).toBe(4_480);
+    expect(b.waitFor(4_000)).toBe(0);
+    expect(b.waitFor(6_000)).toBe(Math.ceil(1_520 / (3_520 / 26_400)) + 250);
+    t = 26_400;
+    expect(b.available()).toBeCloseTo(8_000);
+  });
+
+  it("expected size learns from real usage instead of a fixed estimate", () => {
+    const b = new TokenBucket();
+    expect(b.expected(8_000, 1_000)).toBe(2_000 + 800);
+    b.learn(8_000, 2_500, 300); // 3.2 chars per token, 300 completion tokens
+    expect(b.expected(8_000, 1_000)).toBe(2_500 + 360);
+    expect(b.expected(8_000, 200)).toBe(2_500 + 200); // capped by max output
+  });
+
+  it("only waits when the next call won't fit, using the last response's headers", async () => {
+    const c = clock(0);
+    const bucket = new TokenBucket(8_000, c.now);
+    const ok = (remaining: number) => ({ body: chat(JSON.stringify(RESOLVED)), headers: rl(remaining, `${((8_000 - remaining) / (8_000 / 60)).toFixed(2)}s`) });
+    const { f, requests } = mockFetch([ok(7_000), ok(500), ok(7_900)]);
+    const llm = groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { bucket, sleep: c.sleep, now: c.now });
     const waits: string[] = [];
-    await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { pacer, sleep: c.sleep, now: c.now }).parse(params({ onWait: (_ms: number, why: string) => waits.push(why) }));
-    expect(c.waits).toEqual([50_250]); // until the 90 s entry leaves the window at 150 s
-    expect(waits[0]).toMatch(/TPM pacing/);
-    expect(requests).toHaveLength(1);
+    await llm.parse(params());
+    expect(c.waits).toEqual([]); // fits: 7,000 left
+    await llm.parse(params());
+    expect(c.waits).toEqual([]); // still fits
+    await llm.parse(params({ onWait: (_ms: number, why: string) => waits.push(why) }));
+    expect(c.waits).toHaveLength(1); // only 500 left: waits for the refill
+    expect(c.waits[0]!).toBeGreaterThan(0);
+    expect(c.waits[0]!).toBeLessThan(20_000);
+    expect(waits[0]).toMatch(/available \(Groq rate-limit headers\)/);
+    expect(requests).toHaveLength(3);
   });
 
   it("never waits past the run deadline: throws ModelRateLimitError without sending", async () => {
     const c = clock(100_000);
-    const pacer = new TpmPacer(8_000, c.now);
-    pacer.record(7_500, 90_000);
+    const bucket = new TokenBucket(8_000, c.now);
+    bucket.fromHeaders(new Headers(rl(0, "60s")));
     const { f, requests } = mockFetch([]);
-    const err = await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { pacer, sleep: c.sleep, now: c.now }).parse(params({ deadline: 120_000 })).catch((e: Error) => e);
+    const err = await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { bucket, sleep: c.sleep, now: c.now }).parse(params({ deadline: 105_000 })).catch((e: Error) => e);
     expect(err).toBeInstanceOf(ModelRateLimitError);
     expect(requests).toHaveLength(0);
     expect(c.waits).toEqual([]);
   });
 
-  it("separate pacers per model: a full 120b window doesn't slow the 20b model", async () => {
+  it("separate buckets per model: an empty 120b bucket doesn't slow the 20b model", async () => {
     const c = clock(0);
-    const big = new TpmPacer(8_000, c.now);
-    big.record(8_000);
+    const big = new TokenBucket(8_000, c.now);
+    big.fromHeaders(new Headers(rl(0, "60s")));
     const { f } = mockFetch([{ body: chat(JSON.stringify(RESOLVED)) }]);
-    await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { pacer: new TpmPacer(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params());
+    await groqLlm("openai/gpt-oss-20b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params());
     expect(c.waits).toEqual([]);
   });
 });
@@ -154,7 +190,7 @@ describe("429 handling", () => {
   it("waits for retry-after once, then resends", async () => {
     const c = clock();
     const { f, requests } = mockFetch([limited, { body: chat(JSON.stringify(RESOLVED)) }]);
-    const r = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params());
+    const r = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params());
     expect(r.parsed).toEqual(RESOLVED);
     expect(c.waits).toEqual([7_000]);
     expect(requests).toHaveLength(2);
@@ -163,7 +199,7 @@ describe("429 handling", () => {
   it("a second 429 -> ModelRateLimitError (\"model rate limit\"), never a loop, org id redacted", async () => {
     const c = clock();
     const { f, requests } = mockFetch([limited, limited]);
-    const err = (await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params()).catch((e: Error) => e)) as Error;
+    const err = (await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params()).catch((e: Error) => e)) as Error;
     expect(err).toBeInstanceOf(ModelRateLimitError);
     expect(err.message).toMatch(/^model rate limit/);
     expect(err.message).toContain("org_[redacted]");
@@ -174,7 +210,7 @@ describe("429 handling", () => {
   it("a retry-after past the run deadline -> ModelRateLimitError without waiting", async () => {
     const c = clock();
     const { f, requests } = mockFetch([limited]);
-    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params({ deadline: 3_000 })).catch((e: Error) => e);
+    const err = await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket(8_000, c.now), sleep: c.sleep, now: c.now }).parse(params({ deadline: 3_000 })).catch((e: Error) => e);
     expect(err).toBeInstanceOf(ModelRateLimitError);
     expect(c.waits).toEqual([]);
     expect(requests).toHaveLength(1);
@@ -198,7 +234,7 @@ describe("redactIds (bug 2)", () => {
 
   it("a Groq HTTP error carries no org id", async () => {
     const { f } = mockFetch([{ status: 503, body: { error: { message: "Service unavailable for organization `org_0fake0test0id00000000000`" } } }]);
-    const err = (await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { pacer: new TpmPacer() }).parse(params()).catch((e: Error) => e)) as Error;
+    const err = (await groqLlm("openai/gpt-oss-120b", FAKE_KEY, f, { bucket: new TokenBucket() }).parse(params()).catch((e: Error) => e)) as Error;
     expect(err.message).toContain("org_[redacted]");
     expect(err.message).not.toContain("org_0fake");
   });

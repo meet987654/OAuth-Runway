@@ -136,10 +136,12 @@ export function extractPassages(page: Page, maxChars = PAGE_PASSAGE_CHARS, terms
 }
 
 /** Terms that pull passages into each extraction section. */
-export const SECTION_TERMS: Record<"setup" | "scopes" | "review" | "limits", string[]> = {
+const REVIEW_TERMS = ["review", "verify", "verification", "approval", "marketplace", "publish", "partner", "days", "weeks"];
+export const SECTION_TERMS: Record<"setup" | "scopes" | "review_gate" | "review_details" | "limits", string[]> = {
   setup: ["oauth", "redirect", "client id", "client_id", "consent", "register", "third-party", "third party", "partner", "developer program", "access token"],
   scopes: ["scope", "permission", "consent"],
-  review: ["review", "verify", "verification", "approval", "marketplace", "publish", "partner", "days", "weeks"],
+  review_gate: REVIEW_TERMS,
+  review_details: [...REVIEW_TERMS, "security", "assessment", "paid", "plan", "test", "users"],
   limits: ["rate limit", "expire", "refresh token", "access token", "data center", "data centre", "datacenter", "region", "limit"],
 };
 

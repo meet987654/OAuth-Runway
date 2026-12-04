@@ -18,7 +18,7 @@ const Ev = z.object({
 });
 const claim = <T extends z.ZodType>(v: T) => z.object({ value: v, evidence: Ev });
 
-export const ResolveSchema = z.object({
+export const ResolveSchema = z.strictObject({
   is_real_app: z.boolean().describe("true only if the query clearly names a real software product or service"),
   reason: z.string(),
   app_name: z.string(),
@@ -62,36 +62,125 @@ export const DraftSchema = z.object({
 });
 export type Draft = z.infer<typeof DraftSchema>;
 
-// ---------------------------------------------------------------- sections (free-tier extraction: 4 small calls)
+// ---------------------------------------------------------------- sections (free-tier extraction: 5 small calls)
+// What the model fills is FLAT: each claim is {value, evidence_kind, source_url, quote, note}; code builds the
+// Claim objects. Every property is required, objects allow no extra properties, and "unknown" is null, never a
+// missing field. (The nested review.review.kind shape made gpt-oss-120b drop the inner object: see CORRECTIONS 11.)
 
-const D = DraftSchema.shape;
+const evFields = {
+  evidence_kind: z.enum(["sourced", "uncertain"]),
+  source_url: z.string().nullable(),
+  quote: z.string().nullable(),
+  note: z.string().nullable(),
+};
+const flat = <T extends z.ZodType>(v: T) => z.strictObject({ value: v, ...evFields });
+const FlatStep = z.strictObject({ text: z.string(), url: z.string().nullable(), ...evFields });
+const FlatStage = z.strictObject({
+  key: z.string(),
+  title: z.string(),
+  who: z.enum(["agent", "you", "provider"]),
+  optional: z.boolean(),
+  hours_lo: z.number().nullable(),
+  hours_hi: z.number().nullable(),
+  wait: z.strictObject({ days_lo: z.number().nullable(), days_hi: z.number().nullable(), max_only: z.boolean(), ...evFields }),
+  steps: z.array(FlatStep),
+});
+/** Production stages (review, listing): no per-step list, keeps review_details under ~600 schema tokens. */
+const FlatReviewStage = FlatStage.omit({ steps: true });
+
 export const SECTIONS = {
-  setup: z.object({ public_third_party_oauth: D.public_third_party_oauth, stages: D.stages, you_do: D.you_do }),
-  scopes: z.object({ scopes: D.scopes }),
-  review: z.object({ review: D.review, stages: D.stages, provider_email_draft: D.provider_email_draft }),
-  limits: z.object({ requirements: D.requirements, gotchas: D.gotchas, blockers: D.blockers }),
+  setup: z.strictObject({
+    public_third_party_oauth: flat(z.boolean().nullable()),
+    stages: z.array(FlatStage),
+    you_do: z.array(z.strictObject({ step: z.string(), url: z.string().nullable() })),
+  }),
+  scopes: z.strictObject({
+    scopes: z.array(z.strictObject({ name: z.string(), purpose: z.string(), tier: ScopeTier, triggers_review: z.boolean().nullable(), ...evFields })),
+  }),
+  review_gate: z.strictObject({
+    required_for_production: flat(z.boolean().nullable()),
+    kind: flat(ReviewKind.nullable()),
+  }),
+  review_details: z.strictObject({
+    security_assessment: flat(z.boolean().nullable()),
+    paid_tier_required: flat(z.boolean().nullable()),
+    test_mode_user_cap: flat(z.number().nullable()),
+    stages: z.array(FlatReviewStage),
+    provider_email_draft: z.string().nullable(),
+  }),
+  limits: z.strictObject({
+    requirements: z.array(flat(z.string())),
+    gotchas: z.array(flat(z.string())),
+    blockers: z.array(z.strictObject({ symptom: z.string(), cause: z.string(), fix: z.string(), ...evFields })),
+  }),
 } as const;
 export type SectionName = keyof typeof SECTIONS;
 export type SectionOut = { [K in SectionName]: z.infer<(typeof SECTIONS)[K]> };
-/** setup and review decide the grade; without them the run fails rather than grade placeholders. */
-export const REQUIRED_SECTIONS: SectionName[] = ["setup", "review"];
+export type FailedSection = { section: SectionName; reason: string };
 
-/** Merge section outputs into one Draft. Missing optional sections contribute nothing (and are listed as failed). */
-export function mergeSections(s: { setup: SectionOut["setup"]; review: SectionOut["review"]; scopes?: SectionOut["scopes"]; limits?: SectionOut["limits"] }): Draft {
-  return {
-    public_third_party_oauth: s.setup.public_third_party_oauth,
+type EvIn = z.infer<typeof Ev>;
+type FlatEv = { evidence_kind: "sourced" | "uncertain"; source_url: string | null; quote: string | null; note: string | null };
+const toEv = (f: FlatEv, prefix?: string): EvIn => ({
+  kind: prefix ? "uncertain" : f.evidence_kind,
+  source_url: f.source_url,
+  quote: prefix ? null : f.quote,
+  note: prefix ? `${prefix}${f.note ? `: ${f.note}` : ""}` : f.note,
+});
+const failedEv = (reason: string): EvIn => ({ kind: "uncertain", source_url: null, quote: null, note: `extraction failed: ${reason}` });
+/** A null ("unknown") value becomes a stated default with uncertain evidence: never a sourced claim. */
+function known<T>(f: { value: T | null } & FlatEv, fallback: T): { value: T; evidence: EvIn } {
+  return f.value === null ? { value: fallback, evidence: toEv(f, "unknown") } : { value: f.value, evidence: toEv(f) };
+}
+const stageFrom = (s: z.infer<typeof FlatReviewStage> & { steps?: z.infer<typeof FlatStep>[] }, phase: "first_connection" | "production"): Draft["stages"][number] => ({
+  key: s.key, title: s.title, short_name: null, who: s.who, phase, optional: s.optional, only_for_tiers: [], supersedes: [],
+  active_hours: { value: s.hours_lo !== null && s.hours_hi !== null ? { lo: s.hours_lo, hi: s.hours_hi } : null, evidence: { kind: "uncertain", source_url: null, quote: null, note: "estimate" } },
+  wait_days: { value: s.wait.days_hi !== null ? { lo: s.wait.days_lo, hi: s.wait.days_hi, max_only: s.wait.max_only } : null, evidence: toEv(s.wait) },
+  steps: (s.steps ?? []).map((st) => ({ text: st.text, url: st.url, evidence: toEv(st) })),
+});
+
+export type Built = {
+  draft: Draft;
+  /** null when the grade can be computed; otherwise why not (the UI shows it instead of a grade). */
+  notGraded: string | null;
+};
+export const NOT_GRADED_REVIEW = "Not graded: review requirements unknown";
+export const NOT_GRADED_SETUP = "Not graded: setup steps unknown";
+
+/**
+ * Build one Draft from the section outputs. A failed section keeps its place with placeholders whose evidence is
+ * uncertain ("extraction failed: <reason>"). Placeholders never reach the grader: if review_gate failed or returned
+ * an unknown gate, or setup failed, the result is not graded.
+ */
+export function buildDraft(out: Partial<SectionOut>, failed: FailedSection[]): Built {
+  const why = (s: SectionName) => failed.find((f) => f.section === s)?.reason ?? "section missing";
+  const fail = <T,>(value: T, s: SectionName) => ({ value, evidence: failedEv(why(s)) });
+  const { setup, scopes, review_gate: gate, review_details: det, limits } = out;
+
+  let notGraded: string | null = null;
+  if (!gate || gate.required_for_production.value === null || gate.kind.value === null) notGraded = NOT_GRADED_REVIEW;
+  else if (!setup) notGraded = NOT_GRADED_SETUP;
+
+  const draft: Draft = {
+    public_third_party_oauth: setup ? known(setup.public_third_party_oauth, true) : fail(true, "setup"),
     stages: [
-      ...s.setup.stages.map((x) => ({ ...x, phase: "first_connection" as const })),
-      ...s.review.stages.map((x) => ({ ...x, phase: "production" as const })),
+      ...(setup?.stages ?? []).map((s) => stageFrom(s, "first_connection")),
+      ...(det?.stages ?? []).map((s) => stageFrom(s, "production")),
     ],
-    you_do: s.setup.you_do,
-    scopes: s.scopes?.scopes ?? [],
-    review: s.review.review,
-    provider_email_draft: s.review.provider_email_draft,
-    requirements: s.limits?.requirements ?? [],
-    gotchas: s.limits?.gotchas ?? [],
-    blockers: s.limits?.blockers ?? [],
+    you_do: setup?.you_do ?? [],
+    scopes: (scopes?.scopes ?? []).map((x) => ({ name: x.name, purpose: x.purpose, tier: x.tier, triggers_review: known({ ...x, value: x.triggers_review }, false) })),
+    review: {
+      required_for_production: gate ? known(gate.required_for_production, false) : fail(false, "review_gate"),
+      kind: gate ? known(gate.kind, "none") : fail("none", "review_gate"),
+      security_assessment: det ? known(det.security_assessment, false) : fail(false, "review_details"),
+      paid_tier_required: det ? known(det.paid_tier_required, false) : fail(false, "review_details"),
+      test_mode_user_cap: det ? { value: det.test_mode_user_cap.value, evidence: toEv(det.test_mode_user_cap, det.test_mode_user_cap.value === null ? "unknown" : undefined) } : fail(null, "review_details"),
+    },
+    provider_email_draft: det?.provider_email_draft ?? null,
+    requirements: limits ? limits.requirements.map((r) => ({ value: r.value, evidence: toEv(r) })) : [],
+    gotchas: limits ? limits.gotchas.map((r) => ({ value: r.value, evidence: toEv(r) })) : [],
+    blockers: limits ? limits.blockers.map((b) => ({ symptom: b.symptom, cause: b.cause, fix: b.fix, evidence: toEv(b) })) : [],
   };
+  return { draft, notGraded };
 }
 
 // ---------------------------------------------------------------- helpers

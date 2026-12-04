@@ -5,8 +5,9 @@
  *
  * - Structured output: response_format json_schema, strict: true. Per Groq's docs only openai/gpt-oss-20b and
  *   openai/gpt-oss-120b support strict mode.
- * - TPM pacing: tokens used per model in the last 60 s are tracked (rate limits are per model, per organisation),
- *   and a call waits before sending when it wouldn't fit.
+ * - TPM pacing from real numbers: Groq's x-ratelimit-remaining-tokens / x-ratelimit-reset-tokens headers (always
+ *   sent, per model, per organisation) give the tokens available now and the refill rate. A call waits only when its
+ *   expected size (prompt chars calibrated by real usage + average real completion) won't fit.
  * - 429: wait for retry-after ONCE and resend; a second 429 throws ModelRateLimitError. Never loops.
  * - 400 output_parse_failed / schema mismatch: throws ModelOutputError (the pipeline retries once with a shorter prompt).
  * - Errors never carry the key, and org ids are redacted.
@@ -38,37 +39,81 @@ export class GroqError extends Error {
   }
 }
 
-// ---------------------------------------------------------------- TPM pacer (per model, per process)
+// ---------------------------------------------------------------- TPM pacing (per model, per process)
 
-export class TpmPacer {
-  private log: { t: number; tokens: number }[] = [];
-  constructor(public limit = DEFAULT_TPM, private now: () => number = Date.now) {}
-  used(): number {
-    const cut = this.now() - 60_000;
-    this.log = this.log.filter((e) => e.t > cut);
-    return this.log.reduce((a, e) => a + e.tokens, 0);
+/** Groq durations: "7.66s", "2m59.56s", "1h2m3s", "250ms". */
+export function parseDuration(v: string | null): number | null {
+  if (!v) return null;
+  const re = /(\d+(?:\.\d+)?)(ms|h|m|s)/g;
+  let ms = 0;
+  let any = false;
+  for (const m of v.matchAll(re)) {
+    any = true;
+    const n = Number(m[1]);
+    ms += m[2] === "h" ? n * 3_600_000 : m[2] === "m" ? n * 60_000 : m[2] === "s" ? n * 1000 : n;
   }
-  /** How long to wait before `tokens` more fit in the last-60-s window (0 = send now). */
-  waitFor(tokens: number): number {
-    let used = this.used();
-    const budget = Math.floor(this.limit * 0.95);
-    if (used + tokens <= budget || this.log.length === 0) return 0;
-    for (const e of this.log) {
-      used -= e.tokens;
-      if (used + tokens <= budget) return Math.max(0, e.t + 60_000 - this.now()) + 250;
-    }
-    return Math.max(0, this.log[this.log.length - 1]!.t + 60_000 - this.now()) + 250;
+  return any ? ms : null;
+}
+
+/**
+ * Token bucket fed by Groq's rate-limit headers. remaining-tokens is what's free now; reset-tokens is how long
+ * until the bucket is full again, which gives the refill rate. Without headers it falls back to subtracting
+ * the real usage from the response.
+ */
+export class TokenBucket {
+  private remaining: number | null = null;
+  private at = 0;
+  private rate: number;
+  /** Prompt chars per real prompt token, learned from usage. */
+  charsPerToken = 4;
+  private outs: number[] = [];
+  constructor(public limit = DEFAULT_TPM, private now: () => number = Date.now) {
+    this.rate = limit / 60_000;
   }
-  record(tokens: number, at = this.now()) {
-    this.log.push({ t: at, tokens });
+  available(): number {
+    if (this.remaining === null) return this.limit;
+    return Math.min(this.limit, this.remaining + (this.now() - this.at) * this.rate);
+  }
+  /** Reads x-ratelimit-*-tokens. Returns false if the response had none. */
+  fromHeaders(h: Headers): boolean {
+    const rem = h.get("x-ratelimit-remaining-tokens");
+    if (rem === null || !Number.isFinite(Number(rem))) return false;
+    const lim = Number(h.get("x-ratelimit-limit-tokens"));
+    if (lim > 0) this.limit = lim;
+    this.remaining = Number(rem);
+    this.at = this.now();
+    const reset = parseDuration(h.get("x-ratelimit-reset-tokens"));
+    this.rate = reset && reset > 0 && this.limit > this.remaining ? (this.limit - this.remaining) / reset : this.limit / 60_000;
+    return true;
+  }
+  /** Fallback when a response carried no headers: subtract real usage. */
+  spend(tokens: number) {
+    this.remaining = this.available() - tokens;
+    this.at = this.now();
+  }
+  /** Learn from a real response: prompt chars per token, and completion size. */
+  learn(promptChars: number, promptTokens: number, completionTokens: number) {
+    if (promptTokens > 0) this.charsPerToken = promptChars / promptTokens;
+    if (completionTokens > 0) this.outs = [...this.outs.slice(-4), completionTokens];
+  }
+  /** Expected tokens for the next call: prompt from chars, output from the average real completion (capped). */
+  expected(promptChars: number, maxOut: number): number {
+    const out = this.outs.length ? Math.ceil((this.outs.reduce((a, b) => a + b, 0) / this.outs.length) * 1.2) : 800;
+    return Math.ceil(promptChars / this.charsPerToken) + Math.min(maxOut, out);
+  }
+  /** ms to wait until `need` tokens are available (0 = send now). */
+  waitFor(need: number): number {
+    const a = this.available();
+    if (need <= a) return 0;
+    return Math.ceil((Math.min(need, this.limit) - a) / this.rate) + 250;
   }
 }
 
-const pacers = new Map<string, TpmPacer>();
-export const pacerFor = (model: string) => {
-  let p = pacers.get(model);
-  if (!p) pacers.set(model, (p = new TpmPacer(Number(process.env.GROQ_TPM_LIMIT) || DEFAULT_TPM)));
-  return p;
+const buckets = new Map<string, TokenBucket>();
+export const bucketFor = (model: string) => {
+  let b = buckets.get(model);
+  if (!b) buckets.set(model, (b = new TokenBucket(Number(process.env.GROQ_TPM_LIMIT) || DEFAULT_TPM)));
+  return b;
 };
 
 // ---------------------------------------------------------------- translation
@@ -90,26 +135,29 @@ export function fromChatResponse(r: ChatResponse): Anthropic.Beta.BetaMessage {
   } as unknown as Anthropic.Beta.BetaMessage;
 }
 
-/** Zod -> JSON Schema for Groq strict mode: every object requires all its properties, no extras. */
+/**
+ * Zod -> JSON Schema for Groq strict mode. The Zod schemas are already strict (every property required, no extra
+ * properties: tests check it); this only drops $schema and writes nullable enums as type: [X, "null"] instead of anyOf.
+ */
 export function strictJsonSchema(schema: z.ZodType): Record<string, unknown> {
   const js = z.toJSONSchema(schema, { target: "draft-7" }) as Record<string, unknown>;
   delete js.$schema;
-  const walk = (n: unknown): void => {
-    if (Array.isArray(n)) return n.forEach(walk);
-    if (!n || typeof n !== "object") return;
-    const o = n as Record<string, unknown>;
-    if (o.type === "object" && o.properties && typeof o.properties === "object") {
-      o.required = Object.keys(o.properties);
-      o.additionalProperties = false;
+  const walk = (n: unknown): unknown => {
+    if (Array.isArray(n)) return n.map(walk);
+    if (!n || typeof n !== "object") return n;
+    const o = Object.fromEntries(Object.entries(n as Record<string, unknown>).map(([k, v]) => [k, walk(v)]));
+    const any = o.anyOf as Record<string, unknown>[] | undefined;
+    if (Array.isArray(any) && any.length === 2 && any.some((x) => x.type === "null")) {
+      const other = any.find((x) => x.type !== "null")!;
+      if (typeof other.type === "string" && other.type !== "object" && other.type !== "array") {
+        const { anyOf: _drop, ...rest } = o;
+        return { ...rest, ...other, type: [other.type, "null"], ...(Array.isArray(other.enum) ? { enum: [...other.enum, null] } : {}) };
+      }
     }
-    Object.values(o).forEach(walk);
+    return o;
   };
-  walk(js);
-  return js;
+  return walk(js) as Record<string, unknown>;
 }
-
-/** ~4 chars per token, plus the expected output. Only used for pacing; actual usage replaces it. */
-export const estimateTokens = (body: unknown, maxOut: number) => Math.ceil(JSON.stringify(body).length / 4) + Math.min(maxOut, 1_500);
 
 /** Seconds from retry-after, else from Groq's "try again in 21.285s" text, else 20 s. */
 export function retryAfterMs(headers: Headers, body: string): number {
@@ -128,10 +176,10 @@ export function groqLlm(
   model = process.env.GROQ_MODEL || GROQ_EXTRACT_MODEL,
   apiKey = process.env.GROQ_API_KEY,
   doFetch: typeof fetch = fetch,
-  opts: { pacer?: TpmPacer; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
+  opts: { bucket?: TokenBucket; sleep?: (ms: number) => Promise<void>; now?: () => number } = {},
 ): Llm {
   if (!apiKey) throw new Error("GROQ_API_KEY is not set");
-  const pacer = opts.pacer ?? pacerFor(model);
+  const bucket = opts.bucket ?? bucketFor(model);
   const wait = opts.sleep ?? sleep;
   const now = opts.now ?? Date.now;
 
@@ -154,37 +202,44 @@ export function groqLlm(
         max_completion_tokens: p.maxTokens,
         ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: p.effort } : {}),
       };
-      const est = estimateTokens(body, p.maxTokens);
+      const chars = JSON.stringify(body.messages).length + JSON.stringify(body.response_format).length;
+      const need = bucket.expected(chars, p.maxTokens);
       const deadline = p.deadline ?? Infinity;
 
-      const ms = pacer.waitFor(est);
+      const ms = bucket.waitFor(need);
       if (ms > 0) {
-        if (now() + ms > deadline) throw new ModelRateLimitError(`model rate limit: ${model} needs ${Math.ceil(ms / 1000)} s of TPM headroom, past the run budget`);
-        p.onWait?.(ms, `${model} TPM pacing (${pacer.used()} of ${pacer.limit} tokens used in the last minute, ~${est} needed)`);
+        if (now() + ms > deadline) throw new ModelRateLimitError(`model rate limit: ${model} needs ${Math.ceil(ms / 1000)} s for ~${need} tokens to free up, past the run budget`);
+        p.onWait?.(ms, `${model}: next call ~${need} tokens, ${Math.floor(bucket.available())} of ${bucket.limit} available (Groq rate-limit headers)`);
         await wait(ms);
       }
 
-      let { res, text } = await send(body, p.timeoutMs);
+      const call = async () => {
+        const r = await send(body, p.timeoutMs);
+        bucket.fromHeaders(r.res.headers);
+        return r;
+      };
+      let { res, text } = await call();
       if (res.status === 429) {
         const after = retryAfterMs(res.headers, text);
         if (now() + after > deadline) throw new ModelRateLimitError(redactIds(`model rate limit: ${model} 429, retry-after ${Math.ceil(after / 1000)} s is past the run budget`));
         p.onWait?.(after, `${model} returned 429; waiting retry-after once`);
         await wait(after);
-        ({ res, text } = await send(body, p.timeoutMs));
+        ({ res, text } = await call());
         if (res.status === 429) throw new ModelRateLimitError(redactIds(`model rate limit: ${model} 429 twice: ${text.slice(0, 300)}`));
       }
       if (!res.ok) {
         let code: string | undefined;
         try { code = (JSON.parse(text) as { error?: { code?: string } }).error?.code; } catch { /* not JSON */ }
         if (res.status === 400 && (code === "output_parse_failed" || code === "json_validate_failed")) {
-          pacer.record(est);
           throw new ModelOutputError(redactIds(`Groq 400 ${code}: ${text.slice(0, 300)}`));
         }
         throw new GroqError(res.status, text, code);
       }
       const r = JSON.parse(text) as ChatResponse;
-      const used = (r.usage?.prompt_tokens ?? 0) - (r.usage?.prompt_tokens_details?.cached_tokens ?? 0) + (r.usage?.completion_tokens ?? 0);
-      pacer.record(used || est);
+      const promptTokens = (r.usage?.prompt_tokens ?? 0) - (r.usage?.prompt_tokens_details?.cached_tokens ?? 0);
+      const completion = r.usage?.completion_tokens ?? 0;
+      if (!res.headers.has("x-ratelimit-remaining-tokens")) bucket.spend(promptTokens + completion);
+      bucket.learn(chars, r.usage?.prompt_tokens ?? 0, completion);
       const message = fromChatResponse(r);
       const content = r.choices[0]?.message.content ?? "";
       let json: unknown;

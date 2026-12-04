@@ -10,8 +10,8 @@ import { Guide } from "../schema";
 import { checkComposio } from "./composio";
 import { extractPassages, MAX_DOC_PAGES, officialDomains, pickPages, searchQueries, sectionSources, type Passage } from "./discover";
 import {
-  draftToGuide, EvidenceMapper, mergeSections, REQUIRED_SECTIONS, ResolveSchema, SECTIONS, slugify,
-  type Downgrade, type MapContext, type Resolution, type SectionName, type SectionOut,
+  buildDraft, draftToGuide, EvidenceMapper, ResolveSchema, SECTIONS, slugify,
+  type Downgrade, type FailedSection, type MapContext, type Resolution, type SectionName, type SectionOut,
 } from "./draft";
 import { ModelOutputError, ModelRateLimitError, type Llm } from "./llm";
 import { safeFetch } from "./net";
@@ -26,7 +26,9 @@ export const FAILED_MESSAGE = "Couldn't build a guide";
 export const CACHE_MS = 24 * 60 * 60 * 1000;
 /** Passage budget per section call (~1.5K tokens); halved on the one retry after unparseable output. */
 export const SECTION_SOURCE_CHARS = 6_000;
-const SECTION_ORDER: SectionName[] = ["review", "setup", "scopes", "limits"];
+const SECTION_ORDER: SectionName[] = ["review_gate", "setup", "review_details", "scopes", "limits"];
+/** Output cap per call (completion tokens, reasoning included; reasoning_effort is low). */
+export const SECTION_MAX_TOKENS: Record<SectionName, number> = { review_gate: 800, setup: 2_000, review_details: 1_500, scopes: 1_200, limits: 1_500 };
 
 export const normKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -47,6 +49,8 @@ export type RunOutcome = {
   message?: string;
   /** Why the run failed (status failed/error), already redacted. */
   reason?: string;
+  /** Set instead of a grade when the grade can't be computed honestly, e.g. "Not graded: review requirements unknown". */
+  not_graded?: string;
   guide?: Guide;
   grade?: GradeResult;
   verify?: VerifyReport;
@@ -60,25 +64,26 @@ const RESOLVE_SYSTEM = `You identify which software product a short query names,
 Set is_real_app=true only if the query clearly names a real, existing software product or online service (use the search results and what you reliably know). Invented or unrecognisable names, random words and non-software things are false: do not guess.
 For real apps give: the official homepage; the developer documentation URL (null if the provider has no public developer docs); the developer console URL where OAuth apps are registered (null if none); the provider's own registrable domains (e.g. "zoho.com", "zohoapis.com"); hostnames likely to serve OAuth (e.g. accounts.zoho.com); likely Composio toolkit slugs (lowercase, e.g. "pipedrive", "zoho").`;
 
-const RULES = `Use ONLY the <source> passages below. Evidence rules:
-- kind "sourced" only with a verbatim quote (1-2 sentences, under 300 characters) copied exactly from a passage, and source_url exactly that passage's url.
-- otherwise kind "uncertain" with a short note; source_url may name the page that lacks the fact, or null.
-- never "tested". Never invent waiting times: wait_days.value is null unless a passage states it; if only a maximum is stated, max_only true and lo null.
-- active_hours is your own small estimate of hands-on hours (kind uncertain).
-Keep it short: at most 6 items per list.`;
+const RULES = `Use ONLY the <source> passages below. Every claim has flat evidence fields:
+- evidence_kind "sourced" only with quote = verbatim text (1-2 sentences, under 300 characters) copied exactly from a passage, and source_url = exactly that passage's url.
+- otherwise evidence_kind "uncertain", quote null, a short note; source_url may name the page that lacks the fact, or null.
+- unknown values are null, never guessed. Never invent waiting times: wait.days_hi is null unless a passage states it; if only a maximum is stated, max_only true and days_lo null.
+- hours_lo / hours_hi: your own small estimate of hands-on hours, or null.
+Fill every field. At most 6 items per list.`;
 
 const SECTION_SYSTEM: Record<SectionName, string> = {
+  review_gate: `Section: REVIEW GATE. ${RULES}
+required_for_production.value: is a review, approval or listing required before users outside the developer's own account can connect? null if the passages don't say.
+kind.value: none | optional_listing (a marketplace listing exists but isn't needed to connect) | light_review | app_review | verification | partner_program | closed. null if the passages don't say.`,
   setup: `Section: SETUP (first connection). ${RULES}
-public_third_party_oauth: can a third-party developer register an OAuth app that ANY user of the provider can authorize? false only if a passage shows API keys/personal tokens only, invite-only/partner-only access, or no public API; then cite that page.
+public_third_party_oauth.value: can a third-party developer register an OAuth app that ANY user of the provider can authorize? false only if a passage shows API keys/personal tokens only, invite-only/partner-only access, or no public API; then cite that page. null if unknown.
 stages: what the developer does to connect their own account (register the app, set the redirect URI; with no Composio-managed app that is Composio's https://backend.composio.dev/api/v3/toolkits/auth/callback; test). who is you/agent/provider.
 you_do: the steps the human must do (sign in, create the app, paste the client secret into Composio).`,
+  review_details: `Section: REVIEW DETAILS (production). ${RULES}
+security_assessment, paid_tier_required: true/false only if a passage says so, else null. test_mode_user_cap: the stated number of users allowed before review, else null.
+stages: production steps only (review, marketplace listing, verification), with stated waits only. provider_email_draft: null unless access is invite-only or partner-only.`,
   scopes: `Section: SCOPES. ${RULES}
-List the main scopes an agent needs (read and write). tier is basic unless a passage marks a scope sensitive, restricted, admin-only or partner-only. triggers_review true only if a passage says the scope needs review or approval.`,
-  review: `Section: REVIEW (production). ${RULES}
-review.required_for_production: is a review, approval or listing needed before users outside the developer's own account can connect?
-review.kind: none | optional_listing (a marketplace listing exists but isn't needed) | light_review | app_review | verification | partner_program | closed.
-security_assessment, paid_tier_required, test_mode_user_cap (null if not stated).
-stages: production steps only (review, marketplace listing, verification) with stated waits only. provider_email_draft: null unless access is invite-only or partner-only.`,
+List the main scopes an agent needs (read and write). tier is basic unless a passage marks a scope sensitive, restricted, admin-only or partner-only. triggers_review: true/false only if a passage says, else null.`,
   limits: `Section: LIMITS AND GOTCHAS. ${RULES}
 requirements: account or plan prerequisites. gotchas: rate limits, token expiry, regional data centres or API domains, redirect URI rules. blockers: symptom, cause, fix for common first-connection errors.`,
 };
@@ -246,7 +251,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const ctx: MapContext = { slug: slugify(resolution.app_name), resolution, composio: composio.composio, pages: tb.pages.values(), probes, consoleCheck, generated };
   const mapper = new EvidenceMapper(tb.pages.values());
   const out: Partial<SectionOut> = {};
-  const failed: { section: SectionName; reason: string }[] = [];
+  const failed: FailedSection[] = [];
   const header = `App: ${resolution.app_name}\nComposio: ${composio.composio.toolkit_slug ? `toolkit ${composio.composio.toolkit_slug}, managed OAuth ${composio.composio.managed_oauth.value ? "yes" : "no (bring your own app)"}` : "no toolkit page"}\n\n`;
 
   for (const section of SECTION_ORDER) {
@@ -263,7 +268,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
         system: SECTION_SYSTEM[section],
         messages: [{ role: "user", content: `${header}${sources || "(no passages matched this section: every claim must be uncertain)"}${extra}` }],
         schema: SECTIONS[section] as never,
-        effort: "low", maxTokens: 3_000, timeoutMs: llmTimeout(60_000), deadline,
+        effort: "low", maxTokens: SECTION_MAX_TOKENS[section], timeoutMs: llmTimeout(60_000), deadline,
         onWait: (ms, why) => emit("extract", "info", `${section}: waiting ${Math.ceil(ms / 1000)} s: ${why}`),
       });
       usage(deps.models.extract.model, r.message);
@@ -284,7 +289,7 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
       // Grade E needs a fetched page behind "no public OAuth"; one retry with that feedback if it isn't.
       if (section === "setup" && !retried) {
         const s = result as SectionOut["setup"];
-        if (s.public_third_party_oauth.value === false && !mapper.fetchedOk(s.public_third_party_oauth.evidence.source_url ?? undefined)) {
+        if (s.public_third_party_oauth.value === false && !mapper.fetchedOk(s.public_third_party_oauth.source_url ?? undefined)) {
           emit("extract", "error", `${section}: "no public OAuth" not backed by a fetched page; retrying once`);
           retried = true;
           result = await call(SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the source page that shows it (sourced with a verbatim quote, or uncertain with that url), or set it true if no passage shows it.`);
@@ -301,15 +306,20 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
     }
   }
 
-  const missingRequired = REQUIRED_SECTIONS.filter((s) => !out[s]);
-  if (missingRequired.length) {
-    const reason = `extraction failed: ${missingRequired.map((s) => `${s} section: ${failed.find((f) => f.section === s)?.reason ?? "missing"}`).join("; ")}`;
-    emit("grade", "skip", `${FAILED_MESSAGE}: not graded (${missingRequired.join(", ")} missing)`);
+  if (failed.length === SECTION_ORDER.length) {
+    const reason = `extraction failed: every section failed (${failed.map((f) => `${f.section}: ${f.reason}`).join("; ")})`;
+    emit("grade", "skip", `${FAILED_MESSAGE}: not graded (no section extracted)`);
     return finish("failed", appKey, reason, FAILED_MESSAGE);
   }
 
-  const mapped = draftToGuide(mergeSections({ setup: out.setup!, review: out.review!, scopes: out.scopes, limits: out.limits }), ctx);
-  const valid = Guide.safeParse({ ...mapped.guide, ...(failed.length ? { sections_failed: failed } : {}) });
+  // Failed sections keep their place with "extraction failed: <reason>" evidence; the rest are kept as extracted.
+  const built = buildDraft(out, failed);
+  const mapped = draftToGuide(built.draft, ctx);
+  const valid = Guide.safeParse({
+    ...mapped.guide,
+    ...(failed.length ? { sections_failed: failed } : {}),
+    ...(built.notGraded ? { not_graded: built.notGraded } : {}),
+  });
   if (!valid.success) {
     const reason = `extraction failed: Guide validation: ${valid.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`;
     emit("grade", "skip", `${FAILED_MESSAGE}: not graded`);
@@ -318,9 +328,10 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   const guide = valid.data;
   const downgrades = mapped.downgrades;
   if (mapped.unbackedClosed) { stopped ??= "no-public-OAuth claim not backed by a fetched page"; emit("extract", "error", "grade E is not backed by any fetched page: guide marked partial"); }
-  if (failed.length) stopped ??= `sections missing: ${failed.map((f) => f.section).join(", ")}`;
+  if (failed.length) stopped ??= `sections failed: ${failed.map((f) => f.section).join(", ")}`;
+  if (built.notGraded) stopped ??= built.notGraded;
   if (downgrades.length) emit("extract", "info", `${downgrades.length} claims made uncertain before verify (${[...new Set(downgrades.map((d) => d.reason))].join("; ")})`);
-  emit("extract", "done", `merged: ${guide.stages.length} stages, ${guide.scopes.length} scopes, ${guide.gotchas.length} gotchas${failed.length ? `; missing: ${failed.map((f) => f.section).join(", ")}` : ""}`);
+  emit("extract", "done", `merged: ${guide.stages.length} stages, ${guide.scopes.length} scopes, ${guide.gotchas.length} gotchas${failed.length ? `; failed: ${failed.map((f) => f.section).join(", ")}` : ""}`);
 
   // ---------------- verify
   emit("verify", "start", "re-fetching every source_url");
@@ -329,10 +340,11 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   if (report.skipped) stopped ??= "budget exceeded: time (verify)";
   emit("verify", "done", `${report.checked} sourced claims on ${report.urls.length} URLs: ${report.found} found, ${report.downgraded.length} downgraded${report.skipped ? `, ${report.skipped} not re-fetched in time` : ""}`);
 
-  // ---------------- grade
+  // ---------------- grade (never from placeholders)
   if (stopped) guide.partial = true;
-  const grade = computeGrade(guide);
-  emit("grade", "done", `${grade.grade}: ${grade.reason}`);
+  const grade = guide.not_graded ? undefined : computeGrade(guide);
+  if (grade) emit("grade", "done", `${grade.grade}: ${grade.reason}`);
+  else emit("grade", "skip", guide.not_graded!);
 
   // ---------------- save
   const status = guide.partial ? "partial" : "done";
@@ -340,5 +352,5 @@ export async function runAgent(rawQuery: string, deps: RunDeps): Promise<RunOutc
   emit("save", "done", `${guide.slug}${guide.partial ? ` (partial: ${stopped})` : ""}`);
   const t = trace(status, guide.slug, appKey);
   await deps.store.saveRun(t);
-  return { status, slug: guide.slug, guide, grade, verify: report, downgrades, trace: t };
+  return { status, slug: guide.slug, guide, grade, ...(guide.not_graded ? { not_graded: guide.not_graded } : {}), verify: report, downgrades, trace: t };
 }

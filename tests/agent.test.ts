@@ -6,6 +6,7 @@ import { extractPassages, isOfficial, officialDomains, pickPages, registrableDom
 import { ModelOutputError, ModelRateLimitError, type Llm, type ParseParams } from "@/lib/agent/llm";
 import { safeFetch, type Transport, type TransportRequest } from "@/lib/agent/net";
 import { FAILED_MESSAGE, NOT_FOUND_MESSAGE, runAgent } from "@/lib/agent/pipeline";
+import { NOT_GRADED_REVIEW, NOT_GRADED_SETUP } from "@/lib/agent/draft";
 import { RateLimiter } from "@/lib/agent/ratelimit";
 import { memoryStore } from "@/lib/agent/store";
 import { Budget, PROBE_CLIENT_ID, Toolbox, type Fetcher, type SearchHit } from "@/lib/agent/tools";
@@ -34,29 +35,29 @@ const resolution = (over: Partial<Resolution> = {}): Resolution => ({
   developer_console_url: null, official_domains: ["acme.test"], oauth_hosts: ["auth.acme.test"], composio_slug_guesses: ["acme"], ...over,
 });
 
-const src = (url: string, quote: string) => ({ kind: "sourced" as const, source_url: url, quote, note: null });
-const unc = (note: string) => ({ kind: "uncertain" as const, source_url: null, quote: null, note });
+const src = (url: string, quote: string) => ({ evidence_kind: "sourced" as const, source_url: url, quote, note: null });
+const unc = (note: string) => ({ evidence_kind: "uncertain" as const, source_url: null, quote: null, note });
+const REG_QUOTE = "Create an app in the Acme developer console to get a client ID.";
 
 const sections = (): SectionOut => ({
   setup: {
-    public_third_party_oauth: { value: true, evidence: src(DOCS, "Create an app in the Acme developer console to get a client ID.") },
-    stages: [{ key: "register", title: "Register an OAuth app", short_name: null, who: "you", phase: "first_connection", optional: false, only_for_tiers: [], supersedes: [],
-      active_hours: { value: { lo: 0.25, hi: 0.5 }, evidence: unc("estimate") }, wait_days: { value: null, evidence: unc("instant") },
-      steps: [{ text: "Create the app", url: DOCS, evidence: src(DOCS, "Create an app in the Acme developer console to get a client ID.") }] }],
+    public_third_party_oauth: { value: true, ...src(DOCS, REG_QUOTE) },
+    stages: [{ key: "register", title: "Register an OAuth app", who: "you", optional: false, hours_lo: 0.25, hours_hi: 0.5,
+      wait: { days_lo: null, days_hi: null, max_only: false, ...unc("instant") },
+      steps: [{ text: "Create the app", url: DOCS, ...src(DOCS, REG_QUOTE) }] }],
     you_do: [{ step: "Create the app", url: DOCS }],
   },
-  scopes: { scopes: [{ name: "read", purpose: "read data", tier: "basic", triggers_review: { value: false, evidence: unc("n/a") } }] },
-  review: {
-    review: {
-      required_for_production: { value: true, evidence: src(DOCS, "Public apps must pass App Review before other workspaces can install them.") },
-      // A made-up quote: the verifier must downgrade it.
-      kind: { value: "app_review", evidence: src(DOCS, "App Review takes exactly three business days.") },
-      security_assessment: { value: false, evidence: unc("not mentioned") },
-      paid_tier_required: { value: false, evidence: unc("not mentioned") },
-      test_mode_user_cap: { value: null, evidence: unc("not mentioned") },
-    },
-    stages: [{ key: "review", title: "App Review", short_name: "review", who: "provider", phase: "production", optional: false, only_for_tiers: [], supersedes: [],
-      active_hours: { value: { lo: 2, hi: 4 }, evidence: unc("estimate") }, wait_days: { value: null, evidence: unc("wait not stated") }, steps: [] }],
+  scopes: { scopes: [{ name: "read", purpose: "read data", tier: "basic", triggers_review: false, ...unc("n/a") }] },
+  review_gate: {
+    required_for_production: { value: true, ...src(DOCS, "Public apps must pass App Review before other workspaces can install them.") },
+    // A made-up quote: the verifier must downgrade it.
+    kind: { value: "app_review", ...src(DOCS, "App Review takes exactly three business days.") },
+  },
+  review_details: {
+    security_assessment: { value: false, ...unc("not mentioned") },
+    paid_tier_required: { value: null, ...unc("not mentioned") },
+    test_mode_user_cap: { value: null, ...unc("not mentioned") },
+    stages: [{ key: "review", title: "App Review", who: "provider", optional: false, hours_lo: 2, hours_hi: 4, wait: { days_lo: null, days_hi: null, max_only: false, ...unc("wait not stated") } }],
     provider_email_draft: null,
   },
   limits: { requirements: [], gotchas: [], blockers: [] },
@@ -70,10 +71,7 @@ type Reply = unknown | Error;
 function fakeLlm(opts: { resolve?: Resolution; sections?: Partial<Record<SectionName, Reply[]>>; onCall?: (p: ParseParams<unknown>) => void } = {}) {
   const calls: { name: string; chars: number }[] = [];
   const base = sections();
-  const queues: Record<SectionName, Reply[]> = {
-    setup: [...(opts.sections?.setup ?? [base.setup])], scopes: [...(opts.sections?.scopes ?? [base.scopes])],
-    review: [...(opts.sections?.review ?? [base.review])], limits: [...(opts.sections?.limits ?? [base.limits])],
-  };
+  const queues = Object.fromEntries((Object.keys(SECTIONS) as SectionName[]).map((k) => [k, [...(opts.sections?.[k] ?? [base[k]])]])) as Record<SectionName, Reply[]>;
   const llm: Llm = {
     model: "fake-model",
     async parse(p) {
@@ -171,7 +169,7 @@ describe("verifier", () => {
   });
 
   it("makes a sourced claim uncertain when its URL was never fetched in the run", async () => {
-    const limits = { requirements: [], blockers: [], gotchas: [{ value: "Tokens expire after 1 hour.", evidence: src("https://elsewhere.test/x", "Access tokens expire after one hour.") }] };
+    const limits = { requirements: [], blockers: [], gotchas: [{ value: "Tokens expire after 1 hour.", ...src("https://elsewhere.test/x", "Access tokens expire after one hour.") }] };
     const out = await run(fakeLlm({ sections: { limits: [limits] } }).llm);
     expect(out.guide!.gotchas[0]!.evidence).toMatchObject({ kind: "uncertain" });
     expect(out.guide!.gotchas[0]!.evidence.note).toMatch(/source not fetched in this run/);
@@ -188,12 +186,17 @@ describe("verifier", () => {
 // ---------------------------------------------------------------- sectioned extraction
 
 describe("sectioned extraction", () => {
-  it("makes four section calls and merges them", async () => {
+  it("makes five section calls (review split into gate + details) and builds claims from flat fields", async () => {
     const f = fakeLlm();
     const out = await run(f.llm);
-    expect(["review", "setup", "scopes", "limits"].map(f.count)).toEqual([1, 1, 1, 1]);
-    expect(out.guide!.stages.map((s) => [s.id, s.phase])).toEqual([["register", "first_connection"], ["review", "production"]]);
-    expect(out.guide!.scopes[0]!.name).toBe("read");
+    expect(["review_gate", "setup", "review_details", "scopes", "limits"].map(f.count)).toEqual([1, 1, 1, 1, 1]);
+    const g = out.guide!;
+    expect(g.stages.map((s) => [s.id, s.phase])).toEqual([["register", "first_connection"], ["review", "production"]]);
+    expect(g.review.required_for_production).toMatchObject({ value: true, evidence: { kind: "sourced", quote: "Public apps must pass App Review before other workspaces can install them." } });
+    // null = unknown: a stated default with uncertain evidence, never sourced
+    expect(g.review.paid_tier_required).toMatchObject({ value: false, evidence: { kind: "uncertain", note: "unknown: not mentioned" } });
+    expect(out.grade).toBeDefined();
+    expect(out.not_graded).toBeUndefined();
   });
 
   it("output_parse_failed: retries that section once with a shorter prompt, then succeeds", async () => {
@@ -205,16 +208,20 @@ describe("sectioned extraction", () => {
     expect(out.status).toBe("done");
   });
 
-  it("output_parse_failed twice on an optional section: marked uncertain, run continues as partial", async () => {
-    const f = fakeLlm({ sections: { limits: [new ModelOutputError("Groq 400 output_parse_failed")] } });
+  it("a section failing twice: other sections kept, its claims uncertain ('extraction failed: <reason>'), status partial, still graded", async () => {
+    const f = fakeLlm({ sections: { review_details: [new ModelOutputError("Groq 400 json_validate_failed")] } });
     const out = await run(f.llm);
-    expect(f.count("limits")).toBe(2);
+    expect(f.count("review_details")).toBe(2);
     expect(out.status).toBe("partial");
-    expect(out.guide!.sections_failed).toEqual([{ section: "limits", reason: expect.stringMatching(/^model output could not be parsed after one retry/) }]);
+    const g = out.guide!;
+    expect(g.sections_failed).toEqual([{ section: "review_details", reason: expect.stringMatching(/^model output could not be parsed after one retry/) }]);
+    expect(g.review.security_assessment.evidence).toMatchObject({ kind: "uncertain", note: expect.stringMatching(/^extraction failed: model output could not be parsed/) });
+    expect(g.review.required_for_production.evidence.kind).toBe("sourced"); // kept from review_gate
+    expect(g.scopes[0]!.name).toBe("read");
     expect(out.grade).toBeDefined();
   });
 
-  it("rate limit on an optional section: marked uncertain (\"model rate limit\"), no extra retry by the pipeline", async () => {
+  it("rate limit on a section: marked uncertain (\"model rate limit\"), no extra retry by the pipeline", async () => {
     const f = fakeLlm({ sections: { scopes: [new ModelRateLimitError("model rate limit: 429 twice")] } });
     const out = await run(f.llm);
     expect(f.count("scopes")).toBe(1);
@@ -222,33 +229,64 @@ describe("sectioned extraction", () => {
     expect(out.status).toBe("partial");
   });
 
-  it("bug 1: a required section failing -> status failed, NO guide and NO grade, run saved with the reason", async () => {
+  it("review_gate fails: guide kept as partial, 'Not graded: review requirements unknown', NO grade computed", async () => {
     const store = memoryStore();
-    const f = fakeLlm({ sections: { review: [new ModelOutputError("bad"), new ModelOutputError("bad again")] } });
+    const f = fakeLlm({ sections: { review_gate: [new ModelOutputError("bad"), new ModelOutputError("bad again")] } });
     const out = await run(f.llm, { store });
-    expect(f.count("review")).toBe(2);
+    expect(f.count("review_gate")).toBe(2);
+    expect(out.status).toBe("partial");
+    expect(out.grade).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.guide!.not_graded).toBe("Not graded: review requirements unknown");
+    expect(out.guide!.review.required_for_production.evidence.note).toMatch(/^extraction failed: /);
+    expect(out.guide!.review.kind.evidence.note).toMatch(/^extraction failed: /);
+    expect(out.guide!.stages.length).toBeGreaterThan(0); // setup kept
+    expect(out.trace.steps.some((s) => s.step === "grade" && s.status === "done")).toBe(false);
+    expect(out.trace.steps.find((s) => s.step === "grade")).toMatchObject({ status: "skip", detail: NOT_GRADED_REVIEW });
+    expect(store.guides.size).toBe(1);
+  });
+
+  it("review_gate answers unknown (null): not graded, never graded from the placeholder", async () => {
+    const gate = { ...sections().review_gate, kind: { value: null, ...unc("passages don't say") } };
+    const out = await run(fakeLlm({ sections: { review_gate: [gate] } }).llm);
+    expect(out.grade).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_REVIEW);
+    expect(out.status).toBe("partial");
+  });
+
+  it("setup fails: not graded (no first-connection steps to grade)", async () => {
+    const out = await run(fakeLlm({ sections: { setup: [new ModelOutputError("bad")] } }).llm);
+    expect(out.grade).toBeUndefined();
+    expect(out.not_graded).toBe(NOT_GRADED_SETUP);
+  });
+
+  it("every section fails: status failed, no guide, no grade, run saved with the reason", async () => {
+    const store = memoryStore();
+    const err = new ModelOutputError("bad");
+    const f = fakeLlm({ sections: { setup: [err], scopes: [err], review_gate: [err], review_details: [err], limits: [err] } });
+    const out = await run(f.llm, { store });
     expect(out.status).toBe("failed");
     expect(out.message).toBe(FAILED_MESSAGE);
-    expect(out.reason).toMatch(/^extraction failed: review section: model output could not be parsed/);
+    expect(out.reason).toMatch(/^extraction failed: every section failed/);
     expect(out.guide).toBeUndefined();
     expect(out.grade).toBeUndefined();
     expect(store.guides.size).toBe(0);
-    expect(store.runs[0]).toMatchObject({ status: "failed", reason: out.reason, slug: null });
-    expect(out.trace.steps.some((s) => s.step === "grade" && s.status === "done")).toBe(false);
+    expect(store.runs[0]).toMatchObject({ status: "failed", slug: null });
   });
 
-  it("bug 1: the UI headline for a failed run is 'Couldn't build a guide', never a grade", () => {
+  it("UI headline: failed -> 'Couldn't build a guide'; not graded -> the not-graded message, never a grade", () => {
     expect(resultHeadline({ failed: true, message: FAILED_MESSAGE, reason: "x" })).toBe("Couldn't build a guide");
+    expect(resultHeadline({ slug: "acme", partial: true, not_graded: NOT_GRADED_REVIEW })).toBe("Not graded: review requirements unknown");
     expect(resultHeadline({ slug: "acme", grade: "D" })).toBe("Grade D");
     expect(resultHeadline({ error: "couldn't identify this app", not_found: true })).toBe("Couldn't identify this app");
   });
 
-  it("bug 2: provider org/account ids are redacted from step log, trace and failure reason", async () => {
+  it("bug 2: provider org/account ids are redacted from step log, trace, guide and failure reasons", async () => {
     const store = memoryStore();
     const leak = "Rate limit reached in organization `org_0fake0test0id00000000000` (acct_9f8e7d6c5b)";
-    const f = fakeLlm({ sections: { review: [new ModelRateLimitError(leak)] } });
+    const f = fakeLlm({ sections: { review_gate: [new ModelRateLimitError(leak)] } });
     const out = await run(f.llm, { store });
-    const all = JSON.stringify({ out: { ...out, trace: undefined }, runs: store.runs });
+    const all = JSON.stringify({ out: { ...out, trace: undefined }, runs: store.runs, guides: [...store.guides.values()] });
     expect(all).not.toMatch(/org_0fake|acct_9f8e/);
     expect(all).toContain("org_[redacted]");
   });
@@ -261,10 +299,10 @@ describe("budget", () => {
     let clock = 0;
     const f = fakeLlm({ onCall: () => { clock += 80_000; } });
     const out = await run(f.llm, { now: () => clock, budget: { ms: 240_000 } });
-    // resolve ends at 80 s, review at 160 s, setup at 240 s; then <10 s left: scopes and limits skipped
-    expect(f.count("scopes") + f.count("limits")).toBe(0);
+    // resolve ends at 80 s, review_gate at 160 s, setup at 240 s; then <10 s left: the rest are skipped
+    expect(f.count("review_details") + f.count("scopes") + f.count("limits")).toBe(0);
     expect(out.status).toBe("partial");
-    expect(out.guide!.sections_failed!.map((s) => s.section)).toEqual(["scopes", "limits"]);
+    expect(out.guide!.sections_failed!.map((s) => s.section)).toEqual(["review_details", "scopes", "limits"]);
   });
 
   it("passes the run deadline to the model client so pacing never waits past it", async () => {
@@ -331,7 +369,7 @@ describe("saying no", () => {
   });
 
   it("grades E when a fetched page backs 'no public third-party OAuth'", async () => {
-    const setup = { ...sections().setup, public_third_party_oauth: { value: false, evidence: { kind: "uncertain" as const, source_url: DOCS, quote: null, note: "page lists no third-party apps" } } };
+    const setup = { ...sections().setup, public_third_party_oauth: { value: false, evidence_kind: "uncertain" as const, source_url: DOCS, quote: null, note: "page lists no third-party apps" } };
     const f = fakeLlm({ sections: { setup: [setup] } });
     const out = await run(f.llm);
     expect(f.count("setup")).toBe(1);
@@ -341,7 +379,7 @@ describe("saying no", () => {
   });
 
   it("won't grade E from model knowledge: retries setup once, then saves a partial guide flagged NOT BACKED", async () => {
-    const setup = { ...sections().setup, public_third_party_oauth: { value: false, evidence: unc("I know they have no API") } };
+    const setup = { ...sections().setup, public_third_party_oauth: { value: false, ...unc("I know they have no API") } };
     const f = fakeLlm({ sections: { setup: [setup] } });
     const out = await run(f.llm);
     expect(f.count("setup")).toBe(2);
@@ -386,7 +424,7 @@ describe("cache, rate limit, traces", () => {
     const t = store.runs[0]!;
     expect(t.steps.map((s) => s.step)).toEqual(expect.arrayContaining(["resolve", "discover", "probe", "extract", "verify", "grade", "save"]));
     expect(t.urls).toContain(DOCS);
-    expect(t.tokens.by_model).toEqual({ small: { input: 100, output: 50, calls: 1 }, "fake-model": { input: 400, output: 200, calls: 4 } });
+    expect(t.tokens.by_model).toEqual({ small: { input: 100, output: 50, calls: 1 }, "fake-model": { input: 500, output: 250, calls: 5 } });
     expect(JSON.stringify(t)).not.toContain(process.env.ANTHROPIC_API_KEY);
     delete process.env.ANTHROPIC_API_KEY;
   });

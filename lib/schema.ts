@@ -132,6 +132,8 @@ export const Guide = z
   partial: z.boolean().optional(),
   /** Sections the model couldn't produce (rate limit, unparseable output); their content is missing, not guessed. */
   sections_failed: z.array(z.object({ section: z.string(), reason: z.string() })).optional(),
+  /** Set when the grade can't be computed honestly (e.g. review requirements unknown). The UI shows it instead of a grade. */
+  not_graded: z.string().optional(),
   generated: z.object({
     by: z.enum(["library", "agent"]),
     model: z.string().optional(),

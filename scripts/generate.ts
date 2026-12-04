@@ -30,12 +30,16 @@ const out = await runAgent(query, {
 const ev = out.guide ? collectEvidence(out.guide) : [];
 console.log(`\nstatus: ${out.status}${out.message ? ` (${out.message})` : ""}`);
 if (out.reason) console.log(`reason: ${out.reason}`);
-if (out.guide && out.grade) {
-  console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
-  console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);
+if (out.guide) {
+  if (out.grade) {
+    console.log(`grade: ${out.grade.grade}: ${out.grade.reason}`);
+    console.log(`first connection: ${out.grade.time_to_first_connection.label} | production: ${out.grade.time_to_production.label}`);
+  } else console.log(`grade: ${out.not_graded ?? "not graded"}`);
+  if (out.guide.sections_failed?.length) console.log(`sections failed: ${out.guide.sections_failed.map((f) => `${f.section} (${f.reason})`).join("; ")}`);
   console.log(`evidence: ${ev.length} claims | tested ${ev.filter((e) => e.kind === "tested").length} | sourced ${ev.filter((e) => e.kind === "sourced").length} (verified ${ev.filter((e) => e.kind === "sourced" && e.verified).length}) | uncertain ${ev.filter((e) => e.kind === "uncertain").length} (of which ${ev.filter((e) => e.estimate).length} effort estimates)`);
   console.log(`verify: ${out.verify ? `${out.verify.found}/${out.verify.checked} quotes found, ${out.verify.downgraded.length} downgraded` : "n/a (cached)"}`);
-  console.log(`confidence: ${out.grade.confidence.label} (${out.grade.confidence.note})`);
+  if (out.verify?.downgraded.length) for (const d of out.verify.downgraded) console.log(`  downgraded: ${d.url} :: "${d.quote}"`);
+  if (out.grade) console.log(`confidence: ${out.grade.confidence.label} (${out.grade.confidence.note})`);
 }
 const t = out.trace;
 console.log(`time: ${(t.ms / 1000).toFixed(1)} s | tokens: ${t.tokens.input} in + ${t.tokens.output} out | tool calls: ${t.tool_calls.length} | urls: ${t.urls.length}`);
