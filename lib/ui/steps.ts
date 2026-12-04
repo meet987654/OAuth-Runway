@@ -56,9 +56,17 @@ export function applyEvent(items: Item[], e: StepMsg, now: number): Item[] {
   });
 }
 
-/** When the final event arrives, anything still running is closed (e.g. a section that failed without a done event). */
-export function closeOut(items: Item[], now: number): Item[] {
-  return items.map((it) => (it.status === "running" ? { ...it, status: it.notes.some((n) => n.startsWith("⚠")) ? "warn" : "done", endedAt: now } : it));
+/**
+ * When the final event arrives: anything still running is closed (e.g. a section that failed without a done event).
+ * If the run didn't produce a guide, steps that never ran are "skip"; "not_found" marks identification itself failed.
+ */
+export function closeOut(items: Item[], now: number, outcome: "guide" | "not_found" | "failed" = "guide"): Item[] {
+  return items.map((it) => {
+    if (outcome === "not_found" && it.id === "resolve") return { ...it, status: "error", endedAt: it.endedAt ?? now };
+    if (it.status === "running") return { ...it, status: it.notes.some((n) => n.startsWith("⚠")) ? "warn" : "done", endedAt: now };
+    if (it.status === "pending" && outcome !== "guide") return { ...it, status: "skip" };
+    return it;
+  });
 }
 
 export const seconds = (it: Item, now: number) => (it.startedAt === undefined ? null : ((it.endedAt ?? now) - it.startedAt) / 1000);

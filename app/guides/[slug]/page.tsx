@@ -119,9 +119,9 @@ export default async function GuidePage({ params }: Props) {
                   {st.steps.length > 0 && (
                     <ul className="mt-2 space-y-1.5 text-sm">
                       {st.steps.map((x, i) => (
-                        <li key={i} className="flex flex-wrap items-baseline gap-1.5">
-                          <span className="text-zinc-400">{i + 1}.</span>
-                          <span className="text-zinc-800">{x.url ? <a className="underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-800" href={x.url}>{x.text}</a> : x.text}</span>
+                        <li key={i} className="text-zinc-800">
+                          <span className="mr-1.5 text-zinc-400">{i + 1}.</span>
+                          {x.url ? <a className="underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-800" href={x.url}>{x.text}</a> : x.text}{" "}
                           <Chip e={x.evidence} compact />
                         </li>
                       ))}

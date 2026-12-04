@@ -90,7 +90,7 @@ export function ledger(g: Guide): LedgerRow[] {
 export function evidenceCounts(g: Guide) {
   const rows = ledger(g);
   const n = (k: ChipKind) => rows.filter((r) => chipKind(r.evidence) === k).length;
-  return { total: rows.length, tested: n("tested"), sourced: n("sourced"), uncertain: n("uncertain"), estimate: n("estimate"), verified: rows.filter((r) => r.evidence.verified).length };
+  return { total: rows.length, tested: n("tested"), sourced: n("sourced"), uncertain: n("uncertain"), estimate: n("estimate"), verified: rows.filter((r) => r.evidence.kind === "sourced" && r.evidence.verified).length };
 }
 
 // ---------------------------------------------------------------- exports

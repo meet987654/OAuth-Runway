@@ -37,7 +37,8 @@ export function LiveRun({ query }: { query: string }) {
     })
       .catch((e: Error) => ({ error: e.message }) as FinalEvent)
       .then((f) => {
-        setItems((cur) => closeOut(cur, Date.now()));
+        const outcome = "slug" in f ? "guide" : "error" in f && f.not_found ? "not_found" : "failed";
+        setItems((cur) => closeOut(cur, Date.now(), outcome));
         setFinal(f);
         clearInterval(tick);
         setNow(Date.now());

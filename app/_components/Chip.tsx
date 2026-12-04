@@ -29,7 +29,7 @@ export function Chip({ e, compact = false }: { e: Evidence; compact?: boolean })
       >
         {compact ? label.split(" ")[0] : label}
       </span>
-      <span className="invisible absolute left-0 top-full z-30 w-80 max-w-[85vw] pt-1 opacity-0 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+      <span className="invisible absolute left-0 top-full z-30 w-80 max-w-[85vw] pt-1 group-focus-within:visible group-hover:visible">
         <span className="block rounded-lg border border-zinc-200 bg-white p-3 text-left text-xs font-normal leading-relaxed text-zinc-700 shadow-lg">
           {d.quote && <span className="block border-l-2 border-blue-300 pl-2 italic text-zinc-800">“{d.quote}”</span>}
           {d.source && (

@@ -39,6 +39,14 @@ describe("live run checklist", () => {
     expect(items[9]).toMatchObject({ status: "done", endedAt: 10 });
   });
 
+  it("not identified: identify step fails, the rest are skipped", () => {
+    const done = applyEvent(applyEvent(initialItems(), ev("resolve", "start", "Flurbix"), 0), ev("resolve", "done", "couldn't identify this app: …"), 5);
+    const items = closeOut(done, 9, "not_found");
+    expect(items[0]!.status).toBe("error");
+    expect(items.slice(1).every((i) => i.status === "skip")).toBe(true);
+    expect(closeOut(done, 9, "guide")[1]!.status).toBe("pending");
+  });
+
   it("headlines for the five result states", () => {
     expect(resultHeadline({ slug: "zoho-crm", grade: "C" })).toBe("Grade C");
     expect(resultHeadline({ slug: "pipedrive", not_graded: "Not graded: review requirements unknown", grade_range: "A–C · review requirement unknown" })).toBe("A–C · review requirement unknown");
