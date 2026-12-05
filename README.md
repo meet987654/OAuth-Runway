@@ -24,12 +24,17 @@ pnpm warm --only "Calendly" --force    # re-run even though a done guide exists
 
 (It was called `pregenerate`; pnpm runs a script with that name as a pre-hook of `generate`, so `pnpm generate "X"` ran the whole list first.)
 
+## Verification and ops
+
+- **`/report`** and `docs/VERIFICATION.md` (`pnpm report`, no network calls): an **AI-assisted check** of 30 sampled claims (`docs/verification-sample.csv`). The verdicts came from an AI tool, not from a person, and nothing calls them more than that. The report shows the counts with a Wilson 95% interval, every row not marked correct, the rows whose verdicts may be too lenient, the automated checks (support check, quotes re-found on a fresh fetch), and the agent-vs-library comparison for GitHub and Slack. Rows re-checked later by the project owner get `checked_by = me` and appear in their own group.
+- **`/ops`**: the agent's own metrics from stored run traces: runs by status and result, per-model HTTP attempts / 429s / latency / tokens, failed sections and their recorded causes, fallback-model use, quota "busy" answers, Firecrawl searches. No IPs, keys, raw queries or org IDs.
+
 ## Layout
 
 - `lib/schema.ts`: guide schema and evidence rules.
 - `lib/grade.ts`: deterministic grader.
 - `lib/text.ts`: quote normaliser shared by check-quotes and the verifier.
-- `data/guides/`: six hand-checked guides.
+- `data/guides/`: six library guides, written from the providers' docs; every quote is re-checked by `pnpm check-quotes`.
 - `lib/agent/`: live pipeline: resolve, discover, probe, extract, verify, grade, save.
   - `net.ts`: safe fetch. http/https only. Refuses private, loopback, link-local and metadata IPs, checked at DNS time and again at connect time. At most 5 redirects, each re-checked. 2 MB and 10 s limits. No cookies or credentials.
   - `tools.ts`: search (Firecrawl), `fetch_page`, `probe_oauth`, `check_console`, and the budget.

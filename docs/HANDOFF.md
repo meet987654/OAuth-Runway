@@ -1,6 +1,6 @@
 # OAuth Runway: handoff
 
-Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs (correction 16), P4 step 1 (hand-check sample). **Next: P4 step 2 (verification report), then step 3 (/ops page).** Spec at the end of this file.
+Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs and fallback model (corrections 16–17), P4 (verification sample, AI-assisted check, `/report`, `/ops`). **Left: P5 only** (see the end of this file).
 
 OAuth Runway takes an app name and returns a guide to getting a working OAuth integration with that app. The guide lists the setup stages and the review or approval gate, with the scopes, limits, gotchas and blockers. It also gives a deterministic grade from A (self-serve) to E (no public OAuth), with every claim backed by evidence.
 
@@ -110,7 +110,8 @@ pnpm generate "Pipedrive" --no-cache --out <dir>   # live run; prints steps, gra
 pnpm check-quotes            # re-verify quotes in data/guides/*.json
 pnpm warm                    # Calendly, HubSpot, Asana, Pipedrive, Zoho CRM, Netflix, one at a time with pauses
 pnpm warm --only "Asana,HubSpot" --force   # skips apps with a done guide unless --force
-pnpm sample --dir <scratch>  # regenerate the hand-check sample elsewhere (never over the filled-in CSV)
+pnpm sample --dir <scratch>  # regenerate the verification sample elsewhere (never over the filled-in CSV)
+pnpm report                  # docs/VERIFICATION.md from the CSV + library guides + stored runs (no network); --csv/--out to override
 ```
 
 On Windows Git Bash, run the binaries directly: `./node_modules/.bin/tsc --noEmit`, `./node_modules/.bin/vitest run`, `./node_modules/.bin/tsx scripts/generate.ts …`.
@@ -123,7 +124,7 @@ The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs
 
 ## Tests
 
-249 tests in 12 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
+262 tests in 13 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/report.test.ts` covers the report (wording rule, counts, Wilson CI, re-check group, loud failures) and /ops (metrics, no queries/IPs/org IDs). `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -150,32 +151,15 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 7. **Groq free tier: 8K TPM per model.** Extraction spends 40–60 s waiting on pacing. A run takes 60–95 s, and the budget is 240 s.
 8. ~~No UI yet.~~ P3 done. **Qwen extraction has not been run live** (added in correction 16, after the last live runs).
 
-## P4: verification report + ops page
+## P4: done
 
-Commit per step (messages: "P4 step 2: verification report", "P4 step 3: ops page"), authored by Meet, no co-author lines, push after each. Run typecheck and tests after each step and paste the outputs, plus screenshots of /report and /ops (playwright-core + local Chrome; the dev server is `pnpm dev`). **Run no new live generations.**
+- **Sample** (`scripts/sample.ts`, seed `20261205`): 30 claims in `docs/verification-sample.csv` (V01–V24 library, V25–V28 Zoho CRM sourced, V29 Calendly probe, V30 Pipedrive probe), agent rows pinned to version 1.
+- **Verdicts are an AI-assisted check, not a person's.** An AI tool read each source; its word is in `ai_verdict_raw` (supported / partial), mapped to the CSV's verdicts (supported -> correct, partial -> corrected), its note unchanged in `my_note`, and `checked_by = ai` on every row. Never call these human-verified or hand-checked (a test fails on that wording while no row has `checked_by = me`). When the owner re-checks a row: set `checked_by = me` and the owner's verdict; the report then shows a "My re-check" group with the rows that differ.
+- **Report:** `lib/report/verification.ts` (pure builder; fails loudly on empty verdicts, unknown words, mismatches or a changed weak row), `lib/report/doc.ts` (document model -> Markdown and React, CSV parser, Wilson CI, truncating percentages), `lib/report/load.ts`, `scripts/report.ts` -> `docs/VERIFICATION.md`, page `app/report/page.tsx`. Result: 28 of 30 correct (93.3%, Wilson 95% CI 78.6% to 98.1%); V04 and V30 partial. Known weak rows V01, V02, V10, V19, V20 are flagged as possibly lenient.
+- **Ops:** `lib/report/ops.ts` + `lib/report/loadOps.ts`, page `app/ops/page.tsx`: runs by status/result, per-model attempts / 429s / latency / tokens, failed sections with causes, fallback use, busy count (`noteBusy` in `quota.ts`, kv `busy_log`, counted from this commit on), Firecrawl searches, stored quota snapshot. No API calls; text goes through `redactIds`; runs are listed by slug, never by raw query.
+- Footer links Home, Verification report, Ops (`app/layout.tsx`). `/report` reads the CSV and CORRECTIONS at request time (`outputFileTracingIncludes` in `next.config.ts`).
+- Both pages read the **local** store (`data/runs.db`). A deployed instance has its own store, so its `/ops` and the report's run sections start empty until runs happen there.
 
-### Step 1: done (commits 5e948e4, then "P4 step 1: rebalance agent sample")
+## Next: P5 (only thing left)
 
-- `scripts/sample.ts` (`pnpm sample`, seed `20261205`) wrote `docs/verification-sample.csv` and `docs/verification-sample.md`. It makes no network calls. The agent picks are pinned to version 1 of each guide, so later runs don't change the sample. Don't regenerate into `docs/` once the CSV is filled in (`--dir` writes elsewhere).
-- 30 claims: V01–V24 library (4 per guide), V25–V28 Zoho CRM sourced, V29 Calendly probe, V30 Pipedrive probe.
-- CSV columns: `id, app, origin (library|agent), field, claim, evidence_kind, source_url, quote, my_verdict (correct|corrected|unverifiable), my_note`. **The user fills in `my_verdict` and `my_note`; never write them yourself.** Start step 2 only after the user says "filled", and check that every row has a verdict (list any that don't).
-- Agent guides live only in the local SQLite store (`data/runs.db`, gitignored). On 2026-12-05 the accidental `pregenerate` hook (correction 17) added versions: `zoho-crm`, `calendly`, `pipedrive`, `netflix` (v1–v3), `asana`, `hubspot` (v1–v2), and `github`, `slack` (v1, under library slugs; the library still wins on the guide page). Several of those failed `setup`/`scopes`, the sections qwen filled.
-
-### Step 2: verification report
-
-`scripts/report.ts` reads the filled CSV and all stored runs (`runs` table traces + guides) and writes `docs/VERIFICATION.md`; the `/report` page shows the same content (server-rendered; share one builder function between script and page).
-
-1. **Hand check:** counts and % correct / corrected / unverifiable, split library vs agent. List every "corrected" row (what was wrong, what's right, from `my_note`).
-2. **Agent vs library:** run nothing new. For apps with BOTH a library guide and an agent guide, compare per field (review required, review kind, managed OAuth, PKCE, test-mode cap): agree / disagree / agent-unknown. If none overlap, say so. (GitHub and Slack now overlap: the store has agent guides under those slugs, read with `findGuide(slug, { generatedOnly: true })`. Note in the report that GitHub's scopes section failed in that run.)
-3. **Self-checks across all stored runs:** quotes selected, support-check downgrades (`trace.support_check`), verifier found/downgraded, claims dropped as unsourced, sections failed, runs not graded vs graded vs range.
-4. **What we could not verify:** real approval wait times (only provider-stated), private vs listed app review where docs only cover listing (`review.applies_to = "listing"`), anything marked unverifiable.
-5. **Corrections:** link `docs/CORRECTIONS.md` and summarise the top 5.
-
-### Step 3: /ops page (the function's own metrics)
-
-- Library guides count; agent guides count; versions (`listVersions`).
-- Evidence: % sourced, % verified, uncertain claims waiting for review (list with app + field + note), effort estimates count (`ledger`, `evidenceCounts` in `lib/ui/view.ts`).
-- Freshness: guides older than 30 days (none yet; show the rule).
-- Live runs: total, graded / range / not graded / failed / busy, median time, tokens per model per run, Firecrawl searches per run (from traces: `tool_calls`, `tokens.by_model`).
-- Quota now: Groq per model (stored headers via `loadQuota` + `dailyTokensLeft`), Firecrawl credits (`firecrawlCredits`).
-- Server-rendered, plain tables, no charts. Link it in the footer.
+Deploy, README pass, secret scan, no video. The user will send the P5 prompt. Constraints that carry over: no live generations unless asked, no co-author lines, secret scan before each push, never relabel AI-assisted verdicts.

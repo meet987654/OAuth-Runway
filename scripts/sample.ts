@@ -1,5 +1,5 @@
 /**
- * Hand-check sample for the verification report (P4 step 1). Reads the library guides and the stored agent guides,
+ * Verification sample for the report (verdicts: AI-assisted check) (P4 step 1). Reads the library guides and the stored agent guides,
  * picks claims with a fixed seed, and writes docs/verification-sample.csv (verdict columns empty) and a readable
  * docs/verification-sample.md. Makes no network calls.
  *   pnpm tsx scripts/sample.ts [--seed 20261205]
@@ -109,7 +109,7 @@ writeFileSync(`${DIR}/verification-sample.csv`, csv);
 // ---------------------------------------------------------------- Markdown checklist
 const count = (k: (r: Row) => string) => [...rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + 1), new Map<string, number>())].map(([f, n]) => `${f} ${n}`).join(", ");
 const md: string[] = [
-  "# Verification sample: hand check",
+  "# Verification sample: AI-assisted check",
   "",
   `${rows.length} claims, seed \`${SEED}\` (\`pnpm tsx scripts/sample.ts --seed ${SEED}\` regenerates the same sample from the same guides).`,
   `${PER_LIBRARY} per library guide (${rows.filter((r) => r.origin === "library").length}) and ${rows.filter((r) => r.origin === "agent").length} from agent guides: 4 sourced from Zoho CRM (the only agent guide with sourced claims) and one tested probe each from Calendly and Pipedrive. Only tested or sourced claims.`,

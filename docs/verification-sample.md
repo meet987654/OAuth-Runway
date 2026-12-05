@@ -1,4 +1,4 @@
-# Verification sample: hand check
+# Verification sample: AI-assisted check
 
 30 claims, seed `20261205` (`pnpm tsx scripts/sample.ts --seed 20261205` regenerates the same sample from the same guides).
 4 per library guide (24) and 6 from agent guides: 4 sourced from Zoho CRM (the only agent guide with sourced claims) and one tested probe each from Calendly and Pipedrive. Only tested or sourced claims.
