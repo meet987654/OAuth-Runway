@@ -16,12 +16,14 @@ import { ledger, type LedgerRow } from "../lib/ui/view";
 
 const args = process.argv.slice(2);
 const SEED = args.includes("--seed") ? Number(args[args.indexOf("--seed") + 1]) : 20261205;
+/** Output folder (default docs/). Never overwrite a filled-in CSV: use --dir to write elsewhere. */
+const DIR = args.includes("--dir") ? args[args.indexOf("--dir") + 1]! : "docs";
 const PER_LIBRARY = 4;
-/** Agent guides from the local store. Zoho CRM is the only one with sourced claims; Calendly and Pipedrive have only probes. */
+/** Agent guides from the local store, pinned to the versions the committed sample was drawn from (later runs add versions). Zoho CRM is the only one with sourced claims; Calendly and Pipedrive have only probes. */
 const AGENT_PLAN = [
-  { slug: "zoho-crm", n: 4, kind: "sourced", field: null },
-  { slug: "calendly", n: 1, kind: "tested", field: "probe" },
-  { slug: "pipedrive", n: 1, kind: "tested", field: "probe" },
+  { slug: "zoho-crm", version: 1, n: 4, kind: "sourced", field: null },
+  { slug: "calendly", version: 1, n: 1, kind: "tested", field: "probe" },
+  { slug: "pipedrive", version: 1, n: 1, kind: "tested", field: "probe" },
 ] as const;
 
 /** mulberry32: small, deterministic. */
@@ -89,7 +91,7 @@ for (const g of await libraryGuides()) for (const r of pick(eligible(g), PER_LIB
 const store = await getStore();
 const agentInfo: string[] = [];
 for (const plan of AGENT_PLAN) {
-  const s = await store.getGuide(plan.slug);
+  const s = await store.getGuide(plan.slug, plan.version);
   if (!s || s.guide.generated.by !== "agent") throw new Error(`agent guide ${plan.slug} not in the store`);
   const pool = eligible(s.guide).filter((r) => r.evidence.kind === plan.kind && (!plan.field || fieldOf(r) === plan.field));
   if (pool.length < plan.n) throw new Error(`${plan.slug}: only ${pool.length} ${plan.kind} claims, need ${plan.n}`);
@@ -102,7 +104,7 @@ rows.forEach((r, i) => (r.id = `V${String(i + 1).padStart(2, "0")}`));
 const csvCell = (v: string) => (/[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 const COLS = ["id", "app", "origin", "field", "claim", "evidence_kind", "source_url", "quote", "my_verdict", "my_note"] as const;
 const csv = [COLS.join(","), ...rows.map((r) => [r.id, r.app, r.origin, r.field, r.claim, r.evidence_kind, r.source_url, r.evidence_kind === "tested" && !r.quote ? `(tested) ${r.observed}` : r.quote, "", ""].map((v) => csvCell(String(v))).join(","))].join("\r\n") + "\r\n";
-writeFileSync("docs/verification-sample.csv", csv);
+writeFileSync(`${DIR}/verification-sample.csv`, csv);
 
 // ---------------------------------------------------------------- Markdown checklist
 const count = (k: (r: Row) => string) => [...rows.reduce((m, r) => m.set(k(r), (m.get(k(r)) ?? 0) + 1), new Map<string, number>())].map(([f, n]) => `${f} ${n}`).join(", ");
@@ -135,7 +137,7 @@ for (const r of rows) {
   if (r.guide_note) md.push(`- **Guide note:** ${r.guide_note}`);
   md.push("- Verdict: correct / corrected / unverifiable", "");
 }
-writeFileSync("docs/verification-sample.md", md.join("\n").replace(/\n{3,}/g, "\n\n") + "\n");
+writeFileSync(`${DIR}/verification-sample.md`, md.join("\n").replace(/\n{3,}/g, "\n\n") + "\n");
 console.log(`wrote ${rows.length} rows (seed ${SEED})`);
 console.log(`fields: ${count((r) => r.field)}`);
 console.log(`agent: ${AGENT_PLAN.map((p) => `${p.slug} ${p.n} ${p.kind}`).join(", ")}`);
