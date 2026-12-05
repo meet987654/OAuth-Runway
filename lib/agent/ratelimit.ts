@@ -18,6 +18,15 @@ export class RateLimiter {
   }
 }
 
-export function clientIp(headers: Headers): string {
-  return headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip")?.trim() || "unknown";
+/**
+ * The client IP for the per-IP limit, from X-Forwarded-For. Each proxy appends the address it saw, so the
+ * left-most entries are whatever the client sent (spoofable) and the trustworthy one is the entry added by the
+ * outermost proxy we trust: `hops` from the right. Railway's edge appends the client address (1 hop; `next start`
+ * only fills the header in when it's missing). TRUSTED_PROXY_HOPS overrides it for other setups.
+ */
+export function clientIp(headers: Headers, hops = Number(process.env.TRUSTED_PROXY_HOPS ?? 1)): string {
+  const parts = (headers.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return "unknown";
+  const h = Number.isInteger(hops) && hops >= 1 ? hops : 1;
+  return parts[Math.max(0, parts.length - h)]!;
 }
