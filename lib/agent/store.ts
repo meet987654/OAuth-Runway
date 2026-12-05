@@ -50,6 +50,8 @@ export interface Store {
   listGuides(limit: number): Promise<SavedGuide[]>;
   /** Token usage per model of runs since `since` (ms epoch): the daily-quota estimate. */
   runTokensSince(since: number): Promise<{ created_at: number; by_model: RunTrace["tokens"]["by_model"] }[]>;
+  /** Run traces, newest first (the /ops page and the verification report). */
+  listRuns(limit: number): Promise<RunTrace[]>;
   /** Small JSON key-value (quota snapshots). */
   getKv<T>(key: string): Promise<T | null>;
   setKv(key: string, value: unknown): Promise<void>;
@@ -130,6 +132,9 @@ async function sqliteStore(url: string): Promise<Store> {
     async listGuides(limit) {
       return (await db.select().from(sGuides).orderBy(desc(sGuides.created_at)).limit(limit)).map((r) => toSaved(r));
     },
+    async listRuns(limit) {
+      return (await db.select({ trace: sRuns.trace }).from(sRuns).orderBy(desc(sRuns.created_at)).limit(limit)).map((r) => JSON.parse(r.trace) as RunTrace);
+    },
     async runTokensSince(since) {
       return (await db.select({ created_at: sRuns.created_at, trace: sRuns.trace }).from(sRuns).where(gt(sRuns.created_at, since)))
         .map((r) => ({ created_at: Number(r.created_at), by_model: tokensOf(r.trace) }));
@@ -191,6 +196,9 @@ async function postgresStore(url: string): Promise<Store> {
     async listGuides(limit) {
       return (await db.select().from(pGuides).orderBy(desc(pGuides.created_at)).limit(limit)).map((r) => toSaved(r));
     },
+    async listRuns(limit) {
+      return (await db.select({ trace: pRuns.trace }).from(pRuns).orderBy(desc(pRuns.created_at)).limit(limit)).map((r) => JSON.parse(r.trace) as RunTrace);
+    },
     async runTokensSince(since) {
       return (await db.select({ created_at: pRuns.created_at, trace: pRuns.trace }).from(pRuns).where(gt(pRuns.created_at, since)))
         .map((r) => ({ created_at: Number(r.created_at), by_model: tokensOf(r.trace) }));
@@ -244,6 +252,7 @@ export function memoryStore(): Store & { guides: Map<string, SavedGuide>; runs: 
       return versions.get(slug)?.find((v) => v.version === version) ?? null;
     },
     async listVersions(slug) { return (versions.get(slug) ?? []).map((v) => ({ version: v.version!, created_at: v.created_at })).reverse(); },
+    async listRuns(limit) { return [...runs].sort((a, b) => b.created_at - a.created_at).slice(0, limit).map((r) => structuredClone(r)); },
     async runTokensSince(since) { return runs.filter((r) => r.created_at > since).map((r) => ({ created_at: r.created_at, by_model: r.tokens.by_model })); },
     async getKv<T>(key: string) { return (kv.has(key) ? structuredClone(kv.get(key)) : null) as T | null; },
     async setKv(key, value) { kv.set(key, structuredClone(value)); },
