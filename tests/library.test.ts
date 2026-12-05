@@ -49,7 +49,7 @@ describe("library guides", () => {
 
   it("every effort estimate is flagged, and only on uncertain active_hours", () => {
     let n = 0;
-    for (const g of Object.values(guides) as any[])
+    for (const g of Object.values(guides) as Guide[])
       for (const s of g.stages) {
         if (s.active_hours.evidence.estimate) { n++; expect(s.active_hours.value).not.toBeNull(); }
         expect(s.wait_days.evidence.estimate).toBeUndefined();

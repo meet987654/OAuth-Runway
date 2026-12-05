@@ -134,6 +134,7 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
   const llmCalls: NonNullable<RunTrace["llm_calls"]> = [];
   const timing = (step: string) => (t: CallTiming) => llmCalls.push({ step, ...t });
   const jsUrls = new Set<string>();
+  // eslint-disable-next-line prefer-const -- assigned inside a nested closure later in the run
   let supportCheck: RunTrace["support_check"];
   const sectionModels: Record<string, string> = {};
   let stepStart = now();
