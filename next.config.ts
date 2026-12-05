@@ -2,8 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  // /report reads these at request time; include them in the server bundle when deployed.
-  outputFileTracingIncludes: { "/report": ["./docs/verification-sample.csv", "./docs/CORRECTIONS.md"] },
+  // /report reads the committed report snapshot at request time; include it in the server bundle when deployed.
+  outputFileTracingIncludes: { "/report": ["./docs/verification-report.json"] },
   // /guides/gmail.md and /guides/gmail/checklist.md are served by route handlers (a page and a route can't share a segment).
   async rewrites() {
     return [
