@@ -5,7 +5,7 @@ Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs 
 OAuth Runway takes an app name and returns a guide to getting a working OAuth integration with that app. The guide lists the setup stages and the review or approval gate, with the scopes, limits, gotchas and blockers. It also gives a deterministic grade from A (self-serve) to E (no public OAuth), with every claim backed by evidence.
 
 - Repo: https://github.com/meet987654/OAuth-Runway (branch `main`)
-- Full rationale, in order of change: `docs/CORRECTIONS.md` (entries 1–14). Design summary: `README.md`.
+- Full rationale, in order of change: `docs/CORRECTIONS.md` (entries 1–17). Design summary: `README.md`.
 
 ## Ground rules (still in force)
 
@@ -41,7 +41,7 @@ OAuth Runway takes an app name and returns a guide to getting a working OAuth in
 - **Pacing:** `TokenBucket` in `groq.ts` reads Groq's `x-ratelimit-*` headers. It sizes the next call from real usage plus a 15% margin and waits only when that call won't fit. A 429 waits for `retry-after` once; a second 429 throws `ModelRateLimitError`.
 - **Budget:** 240 s on Groq, 6 searches (spaced 6.5 s apart, Firecrawl free tier), 14 page fetches, 8 probes (`tools.ts`, `DEFAULT_BUDGET`). When the budget runs out, the guide is published as `partial`.
 - **Quota check:** `lib/agent/quota.ts`, before resolve. Busy means the run returns `status: "busy"` and saves nothing. Snapshots are stored in the `kv` table so the CLI and the server share them (see correction 16).
-- **Models:** extraction sections alternate `openai/gpt-oss-120b` / `qwen/qwen3.8-27b` (`sectionModel` in `pipeline.ts`); the trace has `section_models`.
+- **Models:** extraction uses `openai/gpt-oss-120b`; a rate-limited section (429 with retry-after past the budget, or a second 429) is re-run on `openai/gpt-oss-20b` (`extractFallback`), and is uncertain only when both are limited. The quota check treats the pair as one group: busy only when both are. `qwen/qwen3.8-27b` is opt-in via `GROQ_EXTRACT_ALT_MODEL` (correction 17). The trace has `section_models`.
 
 ### Other files
 
@@ -108,20 +108,22 @@ pnpm typecheck               # tsc --noEmit
 pnpm test                    # vitest run
 pnpm generate "Pipedrive" --no-cache --out <dir>   # live run; prints steps, grade/range, evidence, support, verify, time, tokens
 pnpm check-quotes            # re-verify quotes in data/guides/*.json
-pnpm pregenerate             # Calendly, HubSpot, Asana, Pipedrive, Zoho CRM, Netflix, one at a time with pauses
+pnpm warm                    # Calendly, HubSpot, Asana, Pipedrive, Zoho CRM, Netflix, one at a time with pauses
+pnpm warm --only "Asana,HubSpot" --force   # skips apps with a done guide unless --force
+pnpm sample --dir <scratch>  # regenerate the hand-check sample elsewhere (never over the filled-in CSV)
 ```
 
 On Windows Git Bash, run the binaries directly: `./node_modules/.bin/tsc --noEmit`, `./node_modules/.bin/vitest run`, `./node_modules/.bin/tsx scripts/generate.ts …`.
 
 ## Environment variables (names only; see `.env.example`)
 
-`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_EXTRACT_ALT_MODEL` (`none` = off), `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`.
+`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_EXTRACT_FALLBACK_MODEL` (default `openai/gpt-oss-20b`, `none` = off), `GROQ_EXTRACT_ALT_MODEL` (opt-in, unset by default), `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`.
 
 The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs.db`, which is gitignored.
 
 ## Tests
 
-238 tests in 11 files (`tests/`), all passing (see the latest commit). Typecheck is clean. `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions.
+249 tests in 12 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -154,17 +156,17 @@ Commit per step (messages: "P4 step 2: verification report", "P4 step 3: ops pag
 
 ### Step 1: done (commits 5e948e4, then "P4 step 1: rebalance agent sample")
 
-- `scripts/sample.ts` (`pnpm sample`, seed `20261205`) wrote `docs/verification-sample.csv` and `docs/verification-sample.md`. It makes no network calls.
+- `scripts/sample.ts` (`pnpm sample`, seed `20261205`) wrote `docs/verification-sample.csv` and `docs/verification-sample.md`. It makes no network calls. The agent picks are pinned to version 1 of each guide, so later runs don't change the sample. Don't regenerate into `docs/` once the CSV is filled in (`--dir` writes elsewhere).
 - 30 claims: V01–V24 library (4 per guide), V25–V28 Zoho CRM sourced, V29 Calendly probe, V30 Pipedrive probe.
 - CSV columns: `id, app, origin (library|agent), field, claim, evidence_kind, source_url, quote, my_verdict (correct|corrected|unverifiable), my_note`. **The user fills in `my_verdict` and `my_note`; never write them yourself.** Start step 2 only after the user says "filled", and check that every row has a verdict (list any that don't).
-- Agent guides live only in the local SQLite store (`data/runs.db`, gitignored): `zoho-crm`, `calendly`, `pipedrive`, `netflix`, all version 1 from 2026-12-04.
+- Agent guides live only in the local SQLite store (`data/runs.db`, gitignored). On 2026-12-05 the accidental `pregenerate` hook (correction 17) added versions: `zoho-crm`, `calendly`, `pipedrive`, `netflix` (v1–v3), `asana`, `hubspot` (v1–v2), and `github`, `slack` (v1, under library slugs; the library still wins on the guide page). Several of those failed `setup`/`scopes`, the sections qwen filled.
 
 ### Step 2: verification report
 
 `scripts/report.ts` reads the filled CSV and all stored runs (`runs` table traces + guides) and writes `docs/VERIFICATION.md`; the `/report` page shows the same content (server-rendered; share one builder function between script and page).
 
 1. **Hand check:** counts and % correct / corrected / unverifiable, split library vs agent. List every "corrected" row (what was wrong, what's right, from `my_note`).
-2. **Agent vs library:** run nothing new. For apps with BOTH a library guide and an agent guide, compare per field (review required, review kind, managed OAuth, PKCE, test-mode cap): agree / disagree / agent-unknown. If none overlap, say so. (Currently none overlap: the agent guides are Zoho CRM, Calendly, Pipedrive, Netflix; the library is GitHub, Gmail, LinkedIn, Outlook, Notion, Slack.)
+2. **Agent vs library:** run nothing new. For apps with BOTH a library guide and an agent guide, compare per field (review required, review kind, managed OAuth, PKCE, test-mode cap): agree / disagree / agent-unknown. If none overlap, say so. (GitHub and Slack now overlap: the store has agent guides under those slugs, read with `findGuide(slug, { generatedOnly: true })`. Note in the report that GitHub's scopes section failed in that run.)
 3. **Self-checks across all stored runs:** quotes selected, support-check downgrades (`trace.support_check`), verifier found/downgraded, claims dropped as unsourced, sections failed, runs not graded vs graded vs range.
 4. **What we could not verify:** real approval wait times (only provider-stated), private vs listed app review where docs only cover listing (`review.applies_to = "listing"`), anything marked unverifiable.
 5. **Corrections:** link `docs/CORRECTIONS.md` and summarise the top 5.
