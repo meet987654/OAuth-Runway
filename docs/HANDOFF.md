@@ -1,6 +1,6 @@
 # OAuth Runway: handoff
 
-Written for a fresh session. The backend (P0–P2) is done. **Next phase: P3, the UI.** `app/page.tsx` is still a placeholder.
+Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs (correction 16), P4 step 1 (hand-check sample). **Next: P4 step 2 (verification report), then step 3 (/ops page).** Spec at the end of this file.
 
 OAuth Runway takes an app name and returns a guide to getting a working OAuth integration with that app. The guide lists the setup stages and the review or approval gate, with the scopes, limits, gotchas and blockers. It also gives a deterministic grade from A (self-serve) to E (no public OAuth), with every claim backed by evidence.
 
@@ -148,26 +148,32 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 7. **Groq free tier: 8K TPM per model.** Extraction spends 40–60 s waiting on pacing. A run takes 60–95 s, and the budget is 240 s.
 8. ~~No UI yet.~~ P3 done. **Qwen extraction has not been run live** (added in correction 16, after the last live runs).
 
-## Next phase: P3 UI
+## P4: verification report + ops page
 
-Build `app/page.tsx` (and the components) on top of `POST /api/generate` (SSE) and the saved guides.
+Commit per step (messages: "P4 step 2: verification report", "P4 step 3: ops page"), authored by Meet, no co-author lines, push after each. Run typecheck and tests after each step and paste the outputs, plus screenshots of /report and /ops (playwright-core + local Chrome; the dev server is `pnpm dev`). **Run no new live generations.**
 
-- **Input:** an app name, with a live step log streamed from SSE (`step / status / detail`).
-- **Result headline:** use `resultHeadline`. It handles three cases:
-  - a single grade;
-  - a **range** ("A–C · review requirement unknown");
-  - **not graded**.
+### Step 1: done (commits 5e948e4, then "P4 step 1: rebalance agent sample")
 
-  Treat "not graded" and the range as first-class states, not errors. Show `unknowns` (question and confirm-with page) and `provider_email_draft` with a copy button.
-- **Guide view:**
-  - Stages with steps, waits and effort.
-  - The review gate, scopes, requirements, gotchas and blockers.
-  - The clocks and confidence.
-- **Evidence on every claim:**
-  - A badge for tested, sourced or uncertain.
-  - The quote and source link for sourced claims.
-  - The note for uncertain claims (why it's uncertain).
-- **Other states:**
-  - `partial` and `sections_failed` shown as banners.
-  - The Composio managed-OAuth badge.
-- **Library:** browse the six `data/guides`.
+- `scripts/sample.ts` (`pnpm sample`, seed `20261205`) wrote `docs/verification-sample.csv` and `docs/verification-sample.md`. It makes no network calls.
+- 30 claims: V01–V24 library (4 per guide), V25–V28 Zoho CRM sourced, V29 Calendly probe, V30 Pipedrive probe.
+- CSV columns: `id, app, origin (library|agent), field, claim, evidence_kind, source_url, quote, my_verdict (correct|corrected|unverifiable), my_note`. **The user fills in `my_verdict` and `my_note`; never write them yourself.** Start step 2 only after the user says "filled", and check that every row has a verdict (list any that don't).
+- Agent guides live only in the local SQLite store (`data/runs.db`, gitignored): `zoho-crm`, `calendly`, `pipedrive`, `netflix`, all version 1 from 2026-12-04.
+
+### Step 2: verification report
+
+`scripts/report.ts` reads the filled CSV and all stored runs (`runs` table traces + guides) and writes `docs/VERIFICATION.md`; the `/report` page shows the same content (server-rendered; share one builder function between script and page).
+
+1. **Hand check:** counts and % correct / corrected / unverifiable, split library vs agent. List every "corrected" row (what was wrong, what's right, from `my_note`).
+2. **Agent vs library:** run nothing new. For apps with BOTH a library guide and an agent guide, compare per field (review required, review kind, managed OAuth, PKCE, test-mode cap): agree / disagree / agent-unknown. If none overlap, say so. (Currently none overlap: the agent guides are Zoho CRM, Calendly, Pipedrive, Netflix; the library is GitHub, Gmail, LinkedIn, Outlook, Notion, Slack.)
+3. **Self-checks across all stored runs:** quotes selected, support-check downgrades (`trace.support_check`), verifier found/downgraded, claims dropped as unsourced, sections failed, runs not graded vs graded vs range.
+4. **What we could not verify:** real approval wait times (only provider-stated), private vs listed app review where docs only cover listing (`review.applies_to = "listing"`), anything marked unverifiable.
+5. **Corrections:** link `docs/CORRECTIONS.md` and summarise the top 5.
+
+### Step 3: /ops page (the function's own metrics)
+
+- Library guides count; agent guides count; versions (`listVersions`).
+- Evidence: % sourced, % verified, uncertain claims waiting for review (list with app + field + note), effort estimates count (`ledger`, `evidenceCounts` in `lib/ui/view.ts`).
+- Freshness: guides older than 30 days (none yet; show the rule).
+- Live runs: total, graded / range / not graded / failed / busy, median time, tokens per model per run, Firecrawl searches per run (from traces: `tool_calls`, `tokens.by_model`).
+- Quota now: Groq per model (stored headers via `loadQuota` + `dailyTokensLeft`), Firecrawl credits (`firecrawlCredits`).
+- Server-rendered, plain tables, no charts. Link it in the footer.

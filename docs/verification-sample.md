@@ -1,11 +1,11 @@
 # Verification sample: hand check
 
 30 claims, seed `20261205` (`pnpm tsx scripts/sample.ts --seed 20261205` regenerates the same sample from the same guides).
-4 per library guide (24) and 2 from each of 3 agent guides (6). Only tested or sourced claims.
+4 per library guide (24) and 6 from agent guides: 4 sourced from Zoho CRM (the only agent guide with sourced claims) and one tested probe each from Calendly and Pipedrive. Only tested or sourced claims.
 
-- Fields: review_details 3, wait 3, gotcha 4, setup_step 3, scope 2, blocker 3, requirement 3, review_gate 3, managed_oauth 3, probe 3
-- Evidence: sourced 26, tested 4
-- Agent guides (from the local store; live runs before this commit): Calendly (`calendly`, version 1, run 004f19da-5b4c-42c3-82d7-ce509396cfab, 2026-12-04); Pipedrive (`pipedrive`, version 1, run b5098623-98fd-4d36-91ee-9d42737e85a5, 2026-12-04); Zoho CRM (`zoho-crm`, version 1, run 6e6f3972-0685-42b5-8ac3-cda7b9db849b, 2026-12-04).
+- Fields: review_details 3, wait 3, gotcha 4, setup_step 3, scope 2, blocker 4, requirement 3, review_gate 3, managed_oauth 3, probe 2
+- Evidence: sourced 28, tested 2
+- Agent guides (from the local store; live runs before this commit): Zoho CRM (`zoho-crm`, version 1, run 6e6f3972-0685-42b5-8ac3-cda7b9db849b, 2026-12-04): 4 sourced; Calendly (`calendly`, version 1, run 004f19da-5b4c-42c3-82d7-ce509396cfab, 2026-12-04): 1 tested probe; Pipedrive (`pipedrive`, version 1, run b5098623-98fd-4d36-91ee-9d42737e85a5, 2026-12-04): 1 tested probe.
 
 **How to check.** Open the link and find the quote (Ctrl+F a few words). Then put one verdict in `docs/verification-sample.csv`, column `my_verdict`:
 
@@ -201,15 +201,39 @@ Tested claims have no quote: the agent observed them itself (OAuth discovery doc
 - **Quote:** “The updated terms confirm that the Slack Marketplace is the only appropriate channel for commercially distributing apps built with Slack APIs”
 - Verdict: correct / corrected / unverifiable
 
-## Calendly (agent)
+## Zoho CRM (agent)
 
-### V25 · probe · tested
+### V25 · review_gate · sourced
 
-- [ ] **Claim:** Developer console loads: https://app.calendly.com/integrations: failed: DNS lookup failed for app.calendly.com: getaddrinfo ENOTFOUND app.calendly.com
-- **Source:** <https://app.calendly.com/integrations>
+- [ ] **Claim:** Review required for production: yes
+- **Source:** <https://www.zoho.com/developer/help/creator/publishing-applications-to-marketplace.html>
+- **Quote:** “The application will be published in the Zoho Market place once the Zoho Marketplace team reviews your application. Note: Once you publish your application for the first time, you need to register your application for review in Zoho Marketplace.”
 - Verdict: correct / corrected / unverifiable
 
-### V26 · probe · tested
+### V26 · managed_oauth · sourced
+
+- [ ] **Claim:** Composio-managed OAuth available: yes
+- **Source:** <https://docs.composio.dev/toolkits/zoho>
+- **Quote:** “Composio-managed OAuth available”
+- Verdict: correct / corrected / unverifiable
+
+### V27 · gotcha · sourced
+
+- [ ] **Claim:** Exposing the Access Token publicly can lead to data theft, loss or corruption
+- **Source:** <https://www.zoho.com/crm/developer/docs/api/v8/oauth-overview.html>
+- **Quote:** “User Access Token must be kept confidential since it provides access to protected resources.”
+- Verdict: correct / corrected / unverifiable
+
+### V28 · blocker · sourced
+
+- [ ] **Claim:** API calls return authentication errors after ~1 hour: Access token has expired (valid for only an hour)
+- **Source:** <https://www.zoho.com/crm/developer/docs/api/v8/oauth-overview.html>
+- **Quote:** “Each access token will be valid only for an hour and can be used only for the set of operations that are described in the scope.”
+- Verdict: correct / corrected / unverifiable
+
+## Calendly (agent)
+
+### V29 · probe · tested
 
 - [ ] **Claim:** OAuth/OIDC discovery document for auth.calendly.com: not found: https://auth.calendly.com/.well-known/openid-configuration -> 404; https://auth.calendly.com/.well-known/oauth-authorization-server -> 404
 - **Source:** <https://auth.calendly.com/.well-known/openid-configuration>
@@ -217,31 +241,9 @@ Tested claims have no quote: the agent observed them itself (OAuth discovery doc
 
 ## Pipedrive (agent)
 
-### V27 · probe · tested
+### V30 · probe · tested
 
-- [ ] **Claim:** Authorize endpoint with a dummy client_id (oauth-runway-probe): HTTP 200; final URL https://oauth.pipedrive.com/auth/login?return_url=https%3A%2F%2Foauth.pipedrive.com%2Foauth%2Fauthorize%3Fclient_id%3Doauth-runway-probe%26response_type%3Dcode%26redirect_uri%3Dhttps%253A%252F%252Fexample.com%252Fcb; page says: "Log in Not a Pipedrive user? Try it free Log in Please log in to continue Email Password Log in Remember me Forgot password? or access quickly Google SSO Don't have an account? English (US) 한국어 繁體中文 日本語 Украї́нська мо́ва Русский Čeština Türkçe Thai Svenska Suomi Română Português (Brasil) Polski Nors"
-- **Source:** <https://oauth.pipedrive.com/oauth/authorize?client_id=oauth-runway-probe&response_type=code&redirect_uri=https%3A%2F%2Fexample.com%2Fcb>
-- Verdict: correct / corrected / unverifiable
-
-### V28 · gotcha · tested
-
-- [ ] **Claim:** PKCE with S256 is supported (advertised in the discovery document).
-- **Source:** <https://oauth.pipedrive.com/.well-known/oauth-authorization-server>
-- Verdict: correct / corrected / unverifiable
-
-## Zoho CRM (agent)
-
-### V29 · review_gate · sourced
-
-- [ ] **Claim:** Review kind: app review
-- **Source:** <https://www.zoho.com/developer/help/creator/publishing-applications-to-marketplace.html>
-- **Quote:** “The application will be published in the Zoho Market place once the Zoho Marketplace team reviews your application. Note: Once you publish your application for the first time, you need to register your application for review in Zoho Marketplace.”
-- Verdict: correct / corrected / unverifiable
-
-### V30 · managed_oauth · sourced
-
-- [ ] **Claim:** Composio-managed OAuth available: yes
-- **Source:** <https://docs.composio.dev/toolkits/zoho>
-- **Quote:** “Composio-managed OAuth available”
+- [ ] **Claim:** Developer console loads: https://developers.pipedrive.com/docs/authentication: HTTP 200; sign-in required: no; asks for business details: no
+- **Source:** <https://developers.pipedrive.com/docs/authentication>
 - Verdict: correct / corrected / unverifiable
 

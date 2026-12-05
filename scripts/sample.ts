@@ -3,8 +3,9 @@
  * picks claims with a fixed seed, and writes docs/verification-sample.csv (verdict columns empty) and a readable
  * docs/verification-sample.md. Makes no network calls.
  *   pnpm tsx scripts/sample.ts [--seed 20261205]
- * Picks: 4 per library guide + 2 from each of 3 agent guides. Only tested or sourced claims (not ones the support
- * check rejected, not our estimates). Fields are spread: each pick takes the field used least so far in the
+ * Picks: 4 per library guide, then the agent plan below (4 sourced claims from Zoho CRM, one tested probe each from
+ * Calendly and Pipedrive). Only tested or sourced claims (not ones the support check rejected, not our estimates).
+ * Library picks are drawn first, so changing the agent plan leaves them unchanged for the same seed. Fields are spread: each pick takes the field used least so far in the
  * whole sample, ties broken by the seeded order.
  */
 import { writeFileSync } from "node:fs";
@@ -16,8 +17,12 @@ import { ledger, type LedgerRow } from "../lib/ui/view";
 const args = process.argv.slice(2);
 const SEED = args.includes("--seed") ? Number(args[args.indexOf("--seed") + 1]) : 20261205;
 const PER_LIBRARY = 4;
-const AGENT_GUIDES = 3;
-const PER_AGENT = 2;
+/** Agent guides from the local store. Zoho CRM is the only one with sourced claims; Calendly and Pipedrive have only probes. */
+const AGENT_PLAN = [
+  { slug: "zoho-crm", n: 4, kind: "sourced", field: null },
+  { slug: "calendly", n: 1, kind: "tested", field: "probe" },
+  { slug: "pipedrive", n: 1, kind: "tested", field: "probe" },
+] as const;
 
 /** mulberry32: small, deterministic. */
 function rng(seed: number) {
@@ -82,16 +87,14 @@ const toRow = (app: string, origin: Row["origin"], r: LedgerRow): Row => ({
 for (const g of await libraryGuides()) for (const r of pick(eligible(g), PER_LIBRARY)) rows.push(toRow(g.app_name, "library", r));
 
 const store = await getStore();
-const librarySlugs = new Set((await libraryGuides()).map((g) => g.slug));
-const agentGuides = (await store.listGuides(500))
-  .filter((s) => !librarySlugs.has(s.slug) && s.guide.generated.by === "agent" && eligible(s.guide).length >= PER_AGENT)
-  .sort((a, b) => a.slug.localeCompare(b.slug));
-const chosen = shuffle(agentGuides).slice(0, AGENT_GUIDES).sort((a, b) => a.slug.localeCompare(b.slug));
 const agentInfo: string[] = [];
-for (const s of chosen) {
-  const versions = await store.listVersions(s.slug);
-  agentInfo.push(`${s.guide.app_name} (\`${s.slug}\`, version ${versions[0]?.version ?? 1}, run ${s.guide.generated.run_id ?? "?"}, ${s.guide.generated.at.slice(0, 10)})`);
-  for (const r of pick(eligible(s.guide), PER_AGENT)) rows.push(toRow(s.guide.app_name, "agent", r));
+for (const plan of AGENT_PLAN) {
+  const s = await store.getGuide(plan.slug);
+  if (!s || s.guide.generated.by !== "agent") throw new Error(`agent guide ${plan.slug} not in the store`);
+  const pool = eligible(s.guide).filter((r) => r.evidence.kind === plan.kind && (!plan.field || fieldOf(r) === plan.field));
+  if (pool.length < plan.n) throw new Error(`${plan.slug}: only ${pool.length} ${plan.kind} claims, need ${plan.n}`);
+  agentInfo.push(`${s.guide.app_name} (\`${s.slug}\`, version ${s.version ?? 1}, run ${s.guide.generated.run_id ?? "?"}, ${s.guide.generated.at.slice(0, 10)}): ${plan.n} ${plan.kind}${plan.field ? ` ${plan.field}` : ""}`);
+  for (const r of pick(pool, plan.n)) rows.push(toRow(s.guide.app_name, "agent", r));
 }
 rows.forEach((r, i) => (r.id = `V${String(i + 1).padStart(2, "0")}`));
 
@@ -107,12 +110,11 @@ const md: string[] = [
   "# Verification sample: hand check",
   "",
   `${rows.length} claims, seed \`${SEED}\` (\`pnpm tsx scripts/sample.ts --seed ${SEED}\` regenerates the same sample from the same guides).`,
-  `${PER_LIBRARY} per library guide (${rows.filter((r) => r.origin === "library").length}) and ${PER_AGENT} from each of ${chosen.length} agent guides (${rows.filter((r) => r.origin === "agent").length}). Only tested or sourced claims.`,
+  `${PER_LIBRARY} per library guide (${rows.filter((r) => r.origin === "library").length}) and ${rows.filter((r) => r.origin === "agent").length} from agent guides: 4 sourced from Zoho CRM (the only agent guide with sourced claims) and one tested probe each from Calendly and Pipedrive. Only tested or sourced claims.`,
   "",
   `- Fields: ${count((r) => r.field)}`,
   `- Evidence: ${count((r) => r.evidence_kind)}`,
   `- Agent guides (from the local store; live runs before this commit): ${agentInfo.join("; ")}.`,
-  agentGuides.length < AGENT_GUIDES ? `- Only ${agentGuides.length} agent guides had ${PER_AGENT}+ tested or sourced claims.` : "",
   "",
   "**How to check.** Open the link and find the quote (Ctrl+F a few words). Then put one verdict in `docs/verification-sample.csv`, column `my_verdict`:",
   "",
@@ -136,5 +138,5 @@ for (const r of rows) {
 writeFileSync("docs/verification-sample.md", md.join("\n").replace(/\n{3,}/g, "\n\n") + "\n");
 console.log(`wrote ${rows.length} rows (seed ${SEED})`);
 console.log(`fields: ${count((r) => r.field)}`);
-console.log(`agent guides: ${chosen.map((s) => s.slug).join(", ")}`);
+console.log(`agent: ${AGENT_PLAN.map((p) => `${p.slug} ${p.n} ${p.kind}`).join(", ")}`);
 process.exit(0);
