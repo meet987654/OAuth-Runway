@@ -1,15 +1,14 @@
 "use client";
 /**
- * The interactive island of the guide page: the scope selection is shared by "At a glance" (section 2)
- * and the scope picker (section 4). Grade, range and clocks recompute with the same deterministic
- * computeGrade / gradeRange the server uses. Server-rendered first, so the page reads fine without JS.
+ * The interactive island of the guide page: the scope selection is shared by the header (grade and clocks)
+ * and the scope picker. Grade, range and clocks recompute with the same deterministic computeGrade /
+ * gradeRange the server uses. Server-rendered first, so the page reads fine without JS.
  */
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useMemo, useState, type ReactNode } from "react";
 import { formatHours } from "@/lib/grade";
 import type { Guide } from "@/lib/schema";
 import { guideState, hasScopeTiers } from "@/lib/ui/view";
-import { Chip } from "./Chip";
-import { GradeTile, Pill, Stat, TIER_TONE } from "./ui";
+import { Badge, Button, EvidencePill, GradeBadge, Segmented, StatTile, TIER_TONE, Toggle } from "./ui";
 
 type Ctx = { guide: Guide; selected: string[]; toggle: (name: string) => void; setAll: (names: string[]) => void };
 const ScopeCtx = createContext<Ctx | null>(null);
@@ -35,30 +34,54 @@ export function ScopeProvider({ guide, children }: { guide: Guide; children: Rea
 
 const kindText = (k: string) => k.replace(/_/g, " ");
 
+type Clock = "first" | "production";
+
+/** Grade (or range / not graded) as a large badge, then the two clocks as a segmented control. */
 export function AtAGlance() {
   const { guide, selected } = useScopes();
   const picked = hasScopeTiers(guide) ? selected : undefined;
   const s = guideState(guide, picked);
-  const scopeNote = picked && guide.scopes.length ? `for ${selected.length ? selected.join(", ") : "no scopes"}` : null;
+  const scopeNote = picked && guide.scopes.length ? `For ${selected.length ? selected.join(", ") : "no scopes"}` : null;
+  const [clock, setClock] = useState<Clock>("production");
+  const panel = useId();
 
   if (s.kind === "grade") {
     const g = s.grade;
     return (
       <div>
         <div className="flex items-start gap-4">
-          <GradeTile grade={g.grade} />
-          <div className="min-w-0">
-            <div className="text-xl font-semibold text-zinc-900">Grade {g.grade}</div>
-            <p className="mt-0.5 text-sm text-zinc-700">{g.reason}</p>
-            {scopeNote && <p className="mt-1 text-xs text-zinc-500">{scopeNote}</p>}
+          <GradeBadge grade={g.grade} size="lg" />
+          <div className="min-w-0 pt-1">
+            <div className="text-h2 font-semibold text-label">Grade {g.grade}</div>
+            <p className="mt-1 text-body text-label-2">{g.reason}</p>
+            {scopeNote && <p className="mt-1 font-mono text-caption text-label-2 [overflow-wrap:anywhere]">{scopeNote}</p>}
           </div>
         </div>
-        <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <Stat label="First connection" value={g.time_to_first_connection.label} sub="your own test account" />
-          <Stat label="Production" value={g.time_to_production.label} sub="any user can connect" />
-          <Stat label="Approval wait" value={g.time_to_production.approval_wait_label} sub="provider's clock, not yours" />
-          <Stat label="Active effort" value={formatHours(g.active_hours)} sub="hours of your work" />
-          <Stat label="Confidence" value={<span className="capitalize">{g.confidence.label}</span>} sub={g.confidence.note} />
+
+        <div className="mt-5">
+          <Segmented<Clock>
+            label="Clocks"
+            size="lg"
+            full
+            controls={panel}
+            value={clock}
+            onChange={setClock}
+            segments={[
+              { value: "first", ariaLabel: `Time to first connection: ${g.time_to_first_connection.label}`, label: <ClockLabel value={g.time_to_first_connection.label} label="Time to first connection" /> },
+              { value: "production", ariaLabel: `Time to production: ${g.time_to_production.label}`, label: <ClockLabel value={g.time_to_production.label} label="Time to production" /> },
+            ]}
+          />
+          <p id={panel} role="tabpanel" className="mt-2 px-1 text-caption text-label-2">
+            {clock === "first"
+              ? "You, connecting your own test account, before any review."
+              : `Until any user can connect. Approval wait on the provider's clock: ${g.time_to_production.approval_wait_label}.`}
+          </p>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 min-[420px]:grid-cols-3">
+          <StatTile label="Approval wait" value={<span className="text-h3">{g.time_to_production.approval_wait_label}</span>} sub="Provider's clock, not yours" />
+          <StatTile label="Active effort" value={<span className="text-h3">{formatHours(g.active_hours)}</span>} sub="Hours of your work" />
+          <StatTile label="Confidence" value={<span className="text-h3 capitalize">{g.confidence.label}</span>} sub={g.confidence.note} />
         </div>
       </div>
     );
@@ -67,83 +90,83 @@ export function AtAGlance() {
     const r = s.range;
     return (
       <div className="flex items-start gap-4">
-        <GradeTile range={r} />
-        <div className="min-w-0">
-          <div className="text-xl font-semibold text-zinc-900">
-            {r.min === r.max ? r.min : `${r.min}–${r.max}`} <span className="font-normal text-zinc-500">· review requirement unknown</span>
+        <GradeBadge range={r} size="lg" />
+        <div className="min-w-0 pt-1">
+          <div className="text-h2 font-semibold text-label">
+            {r.min === r.max ? r.min : `${r.min}–${r.max}`} <span className="font-normal text-label-2">· review requirement unknown</span>
           </div>
-          <p className="mt-1 text-sm text-zinc-700">
+          <p className="mt-1 text-body text-label-2">
             No fetched page says whether a review is needed before other users can connect, so this guide isn&apos;t given a single grade.
-            <span className="block mt-1">
-              <b>{r.min}</b> if no review is required · <b>{r.max}</b> if {kindText(r.max_kind)} is required.
-            </span>
           </p>
-          {scopeNote && <p className="mt-1 text-xs text-zinc-500">{scopeNote}</p>}
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-body text-label">
+            <Badge>{r.min} if no review is required</Badge>
+            <Badge>{r.max} if {kindText(r.max_kind)} is required</Badge>
+          </p>
+          {scopeNote && <p className="mt-2 font-mono text-caption text-label-2 [overflow-wrap:anywhere]">{scopeNote}</p>}
         </div>
       </div>
     );
   }
+  const msg = s.message.replace(/^Not graded: /, "");
   return (
     <div className="flex items-start gap-4">
-      <GradeTile />
-      <div className="min-w-0">
-        <div className="text-xl font-semibold text-zinc-900">Not graded</div>
-        <p className="mt-1 text-sm text-zinc-700">
-          {s.message.replace(/^Not graded: /, "")[0]!.toUpperCase() + s.message.replace(/^Not graded: /, "").slice(1)}. We don&apos;t compute a grade from guesses: below is
-          exactly what&apos;s missing and how to find out.
+      <GradeBadge size="lg" />
+      <div className="min-w-0 pt-1">
+        <div className="text-h2 font-semibold text-label">Not graded</div>
+        <p className="mt-1 text-body text-label-2">
+          {msg[0]!.toUpperCase() + msg.slice(1)}. We don&apos;t compute a grade from guesses: below is exactly what&apos;s missing and how to find out.
         </p>
       </div>
     </div>
   );
 }
 
+function ClockLabel({ value, label }: { value: string; label: string }) {
+  return (
+    <span className="block min-w-0">
+      <span className={`block font-semibold tabular-nums [overflow-wrap:break-word] ${value.length > 18 ? "text-h3" : "text-h2"}`}>{value}</span>
+      <span className="mt-0.5 block text-caption font-normal text-label-2">{label}</span>
+    </span>
+  );
+}
+
+/** Scope list. When tiers matter, each scope has a switch and the grade and clocks above update live. */
 export function ScopePicker() {
   const { guide, selected, toggle, setAll } = useScopes();
   const interactive = hasScopeTiers(guide);
-  if (!guide.scopes.length) return <p className="text-sm text-zinc-500">No scopes listed.</p>;
+  if (!guide.scopes.length) return <p className="px-4 py-3 text-body text-label-2">No scopes listed.</p>;
   return (
     <div>
       {interactive && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zinc-600">
-          <span>Tick what your agent needs; the grade and clocks above update.</span>
-          <button type="button" onClick={() => setAll(guide.scopes.map((s) => s.name))} className="rounded border border-zinc-300 px-2 py-0.5 hover:bg-zinc-50">All</button>
-          <button type="button" onClick={() => setAll([])} className="rounded border border-zinc-300 px-2 py-0.5 hover:bg-zinc-50">None</button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-separator px-4 py-2.5">
+          <span className="text-caption text-label-2">Turn on what your agent needs; the grade and clocks above update.</span>
+          <div className="flex gap-1.5">
+            <Button onClick={() => setAll(guide.scopes.map((s) => s.name))}>All</Button>
+            <Button onClick={() => setAll([])}>None</Button>
+          </div>
         </div>
       )}
-      <div className="overflow-x-auto rounded-lg border border-zinc-200">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-50 text-xs text-zinc-500">
-            <tr>
-              {interactive && <th className="w-8 px-3 py-2" />}
-              <th className="px-3 py-2 font-medium">Scope</th>
-              <th className="px-3 py-2 font-medium">Purpose</th>
-              <th className="px-3 py-2 font-medium">Tier</th>
-              <th className="px-3 py-2 font-medium">Triggers review</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-100">
-            {guide.scopes.map((sc) => {
-              const on = selected.includes(sc.name);
-              return (
-                <tr key={sc.name} className={interactive && !on ? "text-zinc-400" : ""}>
-                  {interactive && (
-                    <td className="px-3 py-2">
-                      <input type="checkbox" aria-label={`Need ${sc.name}`} checked={on} onChange={() => toggle(sc.name)} className="h-4 w-4 accent-zinc-900" />
-                    </td>
-                  )}
-                  <td className="px-3 py-2 font-mono text-xs">{sc.name}</td>
-                  <td className="px-3 py-2">{sc.purpose}</td>
-                  <td className="px-3 py-2"><Pill tone={TIER_TONE[sc.tier]}>{sc.tier}</Pill></td>
-                  <td className="px-3 py-2">
-                    <span className="mr-1.5">{sc.triggers_review.value ? "Yes" : "No"}</span>
-                    <Chip e={sc.triggers_review.evidence} compact />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ul className="divide-y divide-separator">
+        {guide.scopes.map((sc) => {
+          const on = selected.includes(sc.name);
+          return (
+            <li key={sc.name} className={`flex items-start gap-3 px-4 py-3 transition-opacity duration-150 ease-out ${interactive && !on ? "opacity-60" : ""}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono text-body text-label [overflow-wrap:anywhere]">{sc.name}</code>
+                  <Badge tone={TIER_TONE[sc.tier]}>{sc.tier}</Badge>
+                </div>
+                <p className="mt-0.5 text-body text-label-2">{sc.purpose}</p>
+                <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-caption text-label-2">
+                  Triggers review: <span className="font-medium text-label">{sc.triggers_review.value ? "Yes" : "No"}</span>
+                  <EvidencePill e={sc.triggers_review.evidence} />
+                </p>
+              </div>
+              {interactive && <div className="pt-0.5"><Toggle checked={on} onChange={() => toggle(sc.name)} label={`Need ${sc.name}`} /></div>}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

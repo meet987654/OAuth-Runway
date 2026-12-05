@@ -1,47 +1,66 @@
+import { Info, TriangleAlert } from "lucide-react";
 import type { Block, Doc } from "@/lib/report/doc";
+import type { Tile } from "@/lib/report/tiles";
+import { Banner, Card, StatGrid, StatTile, Table } from "./ui";
 
-/** Renders the shared report document model: plain tables, server-rendered. */
-function BlockView({ b }: { b: Block }) {
+/** Renders the shared report document model (used by /report and /ops): server-rendered, same text as the Markdown. */
+function BlockView({ b, first, last }: { b: Block; first: boolean; last: boolean }) {
+  const pad = `px-4 ${first ? "pt-3" : "pt-2"} ${last ? "pb-3" : "pb-2"}`;
   switch (b.kind) {
-    case "p": return <p className="mt-3 text-sm leading-relaxed text-zinc-700">{b.text}</p>;
-    case "note": return <p className="mt-3 border-l-2 border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-950">{b.text}</p>;
-    case "link": return <p className="mt-3 text-sm"><a className="text-blue-700 underline" href={b.href}>{b.text}</a></p>;
-    case "list": return <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-zinc-700">{b.items.map((i, k) => <li key={k} className="[overflow-wrap:anywhere]">{i}</li>)}</ul>;
-    case "table":
+    case "p": return <p className={`${pad} text-body text-label [overflow-wrap:anywhere]`}>{b.text}</p>;
+    case "note": return <div className={pad}><p className="rounded-[8px] bg-fill px-3 py-2 text-body text-label-2 [overflow-wrap:anywhere]">{b.text}</p></div>;
+    case "link": return <p className={`${pad} text-body`}><a className="text-link hover:underline" href={b.href}>{b.text}</a></p>;
+    case "list":
       return (
-        <div className="mt-3 overflow-x-auto rounded-lg border border-zinc-200">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-zinc-50 text-xs uppercase tracking-wide text-zinc-500"><tr>{b.head.map((h, k) => <th key={k} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
-            <tbody className="divide-y divide-zinc-100">
-              {b.rows.map((r, k) => <tr key={k}>{r.map((c, j) => <td key={j} className="max-w-md px-3 py-2 align-top text-zinc-800 [overflow-wrap:anywhere]">{c}</td>)}</tr>)}
-            </tbody>
-          </table>
-        </div>
+        <ul className={`${pad} list-disc space-y-1 pl-8 text-body text-label marker:text-label-3`}>
+          {b.items.map((i, k) => <li key={k} className="[overflow-wrap:anywhere]">{i}</li>)}
+        </ul>
       );
+    case "table":
+      return <div className={`${first ? "" : "border-t border-separator"} ${last ? "" : "border-b border-separator"} my-1 first:mt-0 last:mb-0`}><Table head={b.head} rows={b.rows} /></div>;
   }
 }
 
-export function DocView({ doc }: { doc: Doc }) {
+export function DocView({ doc, tiles }: { doc: Doc; tiles?: Tile[] }) {
+  // The first intro note is the page's key caveat (e.g. "AI-assisted check, not verified by a person"): show it as a banner.
+  const [lead, ...intro] = doc.intro[0]?.kind === "note" ? doc.intro : [undefined, ...doc.intro];
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-24 pt-10 sm:px-6">
-      <a href="/" className="text-sm text-zinc-500 hover:text-zinc-900">← OAuth Runway</a>
-      <h1 className="mt-2 text-3xl font-bold tracking-tight text-zinc-900">{doc.title}</h1>
-      {doc.intro.map((b, k) => <BlockView key={k} b={b} />)}
-      {doc.sections.map((s) => (
-        <section key={s.title} className="mt-10">
-          <h2 className="text-lg font-semibold text-zinc-900">{s.title}</h2>
-          {s.blocks.map((b, k) => <BlockView key={k} b={b} />)}
-        </section>
-      ))}
+    <main id="main" className="mx-auto max-w-[960px] px-4 pb-20 pt-8 sm:px-8 sm:pt-10">
+      <h1 className="text-h1 font-semibold text-label">{doc.title}</h1>
+      <div className="mt-5 space-y-4">
+        {lead?.kind === "note" && <Banner tone="amber" icon={TriangleAlert}>{lead.text}</Banner>}
+        {tiles && tiles.length > 0 && (
+          <StatGrid cols={4}>
+            {tiles.map((t) => <StatTile key={t.label} label={t.label} value={t.value} sub={t.sub} />)}
+          </StatGrid>
+        )}
+        {intro.length > 0 && (
+          <Card>{intro.map((b, k) => b && <BlockView key={k} b={b} first={k === 0} last={k === intro.length - 1} />)}</Card>
+        )}
+      </div>
+      <div className="mt-8 space-y-8">
+        {doc.sections.map((s) => (
+          <section key={s.title} aria-label={s.title}>
+            <h2 className="mb-2 px-1 text-h3 font-semibold text-label">{s.title}</h2>
+            <Card className="overflow-hidden">
+              {s.blocks.map((b, k) => <BlockView key={k} b={b} first={k === 0} last={k === s.blocks.length - 1} />)}
+            </Card>
+          </section>
+        ))}
+      </div>
     </main>
   );
 }
 
 export function DocError({ title, error }: { title: string; error: string }) {
   return (
-    <main className="mx-auto max-w-3xl px-4 pt-10">
-      <h1 className="text-2xl font-bold text-zinc-900">{title}</h1>
-      <pre className="mt-4 whitespace-pre-wrap rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">{error}</pre>
+    <main id="main" className="mx-auto max-w-[640px] px-4 pt-10">
+      <h1 className="text-h1 font-semibold text-label">{title}</h1>
+      <div className="mt-4">
+        <Banner tone="red" icon={Info} title="Couldn't build this page" role="alert">
+          <pre className="mt-1 whitespace-pre-wrap font-mono text-caption">{error}</pre>
+        </Banner>
+      </div>
     </main>
   );
 }

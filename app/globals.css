@@ -1,1 +1,253 @@
 @import "tailwindcss";
+
+/*
+ * OAuth Runway design tokens. macOS-like: neutral greys, one accent (system blue), status colours only where
+ * they carry meaning (green = Tested, blue = Sourced, amber = Uncertain, red = failed/busy).
+ * Raw values live in --sys-*; light and dark both come from prefers-color-scheme.
+ * Text colours are chosen for WCAG AA (4.5:1) on their own backgrounds: the pure system blue (#007AFF / #0A84FF)
+ * is used for fills, rings and switches; links and blue buttons use slightly deeper shades of it.
+ */
+:root {
+  color-scheme: light dark;
+
+  --sys-backdrop: #e4e4e8;
+  --sys-window: #f5f5f7;
+  --sys-card: #ffffff;
+  --sys-card-hover: #fafafc;
+  --sys-fill: rgb(0 0 0 / 0.045);
+  --sys-fill-2: rgb(0 0 0 / 0.08);
+  --sys-hairline: rgb(0 0 0 / 0.08);
+  --sys-separator: rgb(0 0 0 / 0.07);
+  --sys-label: #1d1d1f;
+  --sys-label-2: #5e5e63;
+  --sys-label-3: #8a8a8f;
+  --sys-switch-off: #c7c7cc;
+
+  --sys-accent: #007aff;
+  --sys-accent-strong: #0066cc;
+  --sys-link: #0066cc;
+  --sys-ring: rgb(0 122 255 / 0.4);
+
+  --sys-toolbar: rgb(246 246 248 / 0.72);
+  --sys-toolbar-solid: #f3f3f5;
+  --sys-sidebar: rgb(238 238 241 / 0.62);
+  --sys-sidebar-solid: #ececef;
+
+  --sys-green: #15702f;
+  --sys-green-bg: rgb(52 199 89 / 0.14);
+  --sys-blue: #0058b8;
+  --sys-blue-bg: rgb(0 122 255 / 0.1);
+  --sys-amber: #8a5300;
+  --sys-amber-bg: rgb(255 159 10 / 0.12);
+  --sys-red: #c4271c;
+  --sys-red-bg: rgb(255 59 48 / 0.08);
+  --sys-teal: #0b6e78;
+  --sys-teal-bg: rgb(48 176 199 / 0.15);
+  --sys-orange: #a64200;
+  --sys-orange-bg: rgb(255 120 30 / 0.14);
+  --sys-purple: #7b3fb5;
+  --sys-purple-bg: rgb(175 82 222 / 0.12);
+
+  --sys-shadow-window: 0 0 0 0.5px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06), 0 28px 64px rgb(0 0 0 / 0.08);
+  --sys-shadow-card: 0 0.5px 1px rgb(0 0 0 / 0.05);
+  --sys-shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
+  --sys-shadow-pop: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.08), 0 16px 40px rgb(0 0 0 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sys-backdrop: #111112;
+    --sys-window: #1e1e1e;
+    --sys-card: #2a2a2a;
+    --sys-card-hover: #303030;
+    --sys-fill: rgb(255 255 255 / 0.06);
+    --sys-fill-2: rgb(255 255 255 / 0.1);
+    --sys-hairline: rgb(255 255 255 / 0.08);
+    --sys-separator: rgb(255 255 255 / 0.07);
+    --sys-label: #f2f2f7;
+    --sys-label-2: #a8a8ad;
+    --sys-label-3: #7c7c81;
+    --sys-switch-off: #4a4a4e;
+
+    --sys-accent: #0a84ff;
+    --sys-accent-strong: #0071e3;
+    --sys-link: #4ca2ff;
+    --sys-ring: rgb(10 132 255 / 0.4);
+
+    --sys-toolbar: rgb(42 42 42 / 0.72);
+    --sys-toolbar-solid: #262626;
+    --sys-sidebar: rgb(34 34 34 / 0.62);
+    --sys-sidebar-solid: #232323;
+
+    --sys-green: #32d74b;
+    --sys-green-bg: rgb(50 215 75 / 0.14);
+    --sys-blue: #64b0ff;
+    --sys-blue-bg: rgb(10 132 255 / 0.18);
+    --sys-amber: #ffc247;
+    --sys-amber-bg: rgb(255 159 10 / 0.16);
+    --sys-red: #ff6b61;
+    --sys-red-bg: rgb(255 69 58 / 0.16);
+    --sys-teal: #5ed3e6;
+    --sys-teal-bg: rgb(90 200 250 / 0.14);
+    --sys-orange: #ffa05a;
+    --sys-orange-bg: rgb(255 146 48 / 0.15);
+    --sys-purple: #cf99ff;
+    --sys-purple-bg: rgb(191 90 242 / 0.17);
+
+    --sys-shadow-window: 0 0 0 0.5px rgb(0 0 0 / 0.7), 0 8px 24px rgb(0 0 0 / 0.35), 0 28px 64px rgb(0 0 0 / 0.45);
+    --sys-shadow-card: 0 0.5px 1px rgb(0 0 0 / 0.3);
+    --sys-shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.06);
+    --sys-shadow-pop: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 4px 12px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.45);
+  }
+}
+
+@theme inline {
+  /* Only the design system's colours exist as utilities. */
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-backdrop: var(--sys-backdrop);
+  --color-window: var(--sys-window);
+  --color-card: var(--sys-card);
+  --color-card-hover: var(--sys-card-hover);
+  --color-fill: var(--sys-fill);
+  --color-fill-2: var(--sys-fill-2);
+  --color-hairline: var(--sys-hairline);
+  --color-separator: var(--sys-separator);
+  --color-label: var(--sys-label);
+  --color-label-2: var(--sys-label-2);
+  --color-label-3: var(--sys-label-3);
+  --color-switch-off: var(--sys-switch-off);
+  --color-accent: var(--sys-accent);
+  --color-accent-strong: var(--sys-accent-strong);
+  --color-link: var(--sys-link);
+  --color-green: var(--sys-green);
+  --color-green-bg: var(--sys-green-bg);
+  --color-blue: var(--sys-blue);
+  --color-blue-bg: var(--sys-blue-bg);
+  --color-amber: var(--sys-amber);
+  --color-amber-bg: var(--sys-amber-bg);
+  --color-red: var(--sys-red);
+  --color-red-bg: var(--sys-red-bg);
+  --color-teal: var(--sys-teal);
+  --color-teal-bg: var(--sys-teal-bg);
+  --color-orange: var(--sys-orange);
+  --color-orange-bg: var(--sys-orange-bg);
+  --color-purple: var(--sys-purple);
+  --color-purple-bg: var(--sys-purple-bg);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, var(--font-inter), "Inter", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type scale: 11 caption, 13 body (macOS default), 15 / 20 / 28 headings. Weights 400/500/600 only. */
+  --text-caption: 11px;
+  --text-caption--line-height: 14px;
+  --text-body: 13px;
+  --text-body--line-height: 18px;
+  --text-h3: 15px;
+  --text-h3--line-height: 20px;
+  --text-h2: 20px;
+  --text-h2--line-height: 25px;
+  --text-h2--letter-spacing: -0.01em;
+  --text-h1: 28px;
+  --text-h1--line-height: 34px;
+  --text-h1--letter-spacing: -0.02em;
+
+  --shadow-window: var(--sys-shadow-window);
+  --shadow-card: var(--sys-shadow-card);
+  --shadow-control: var(--sys-shadow-control);
+  --shadow-pop: var(--sys-shadow-pop);
+}
+
+@layer base {
+  html {
+    background: var(--sys-backdrop);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--sys-label);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  code, kbd, pre, samp {
+    font-family: var(--font-mono);
+  }
+  :focus-visible {
+    outline: 3px solid var(--sys-ring);
+    outline-offset: 1px;
+  }
+  ::selection {
+    background: rgb(0 122 255 / 0.22);
+  }
+  a {
+    text-underline-offset: 2px;
+  }
+}
+
+/* Translucent chrome, with a solid fallback where backdrop-filter isn't supported. */
+.glass-toolbar {
+  background: var(--sys-toolbar);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+.glass-sidebar {
+  background: var(--sys-sidebar);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-toolbar { background: var(--sys-toolbar-solid); }
+  .glass-sidebar { background: var(--sys-sidebar-solid); }
+}
+
+/* Evidence popover: shown by JS; before hydration (or without JS) hover and focus still open it. */
+.ev-pop {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 0s linear 150ms;
+}
+.ev-pop[data-open="true"],
+.ev:not([data-ready]):hover > .ev-pop,
+.ev:not([data-ready]):focus-within > .ev-pop {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 150ms ease-out, transform 150ms ease-out, visibility 0s;
+}
+
+/* Section expand (progressive: browsers without ::details-content just open instantly). */
+:root {
+  interpolate-size: allow-keywords;
+}
+details.expand::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size 200ms ease-out, content-visibility 200ms ease-out allow-discrete;
+}
+details.expand[open]::details-content {
+  block-size: auto;
+}
+details.expand > summary {
+  list-style: none;
+}
+details.expand > summary::-webkit-details-marker {
+  display: none;
+}
+details.expand[open] .expand-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  details.expand::details-content {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}

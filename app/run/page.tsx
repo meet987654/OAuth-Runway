@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LiveRun } from "@/app/_components/LiveRun";
 import { libraryGuides } from "@/lib/guides";
@@ -14,10 +13,7 @@ export default async function RunPage({ searchParams }: { searchParams: Promise<
   const lib = (await libraryGuides()).find((g) => [g.slug, g.app_name, g.app_name.replace(/\s*\(.*\)$/, ""), g.homepage].some((x) => norm(x) === norm(q) || norm(x).startsWith(norm(q) + "com")));
   if (lib) redirect(`/guides/${lib.slug}`);
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-24 pt-6 sm:px-6">
-      <nav className="mb-6 text-sm">
-        <Link href="/" className="text-zinc-500 hover:text-zinc-900">← OAuth Runway</Link>
-      </nav>
+    <main id="main" className="mx-auto max-w-[680px] px-4 pb-20 pt-8 sm:px-8 sm:pt-12">
       <LiveRun query={q} />
     </main>
   );

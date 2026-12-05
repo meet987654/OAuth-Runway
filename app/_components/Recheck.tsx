@@ -1,9 +1,13 @@
 "use client";
 /** "Re-check": re-runs the agent for this app (skipping the cache) and shows which claims changed. */
+import { ArrowRight, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import type { Guide } from "@/lib/schema";
 import { diffGuides, type DiffRow } from "@/lib/ui/view";
 import { streamRun } from "@/lib/ui/sse";
+import { Button, ICON } from "./ui";
+
+const CHANGE = { added: "border-green", removed: "border-red", changed: "border-amber" } as const;
 
 export function Recheck({ guide }: { guide: Guide }) {
   const [state, setState] = useState<{ phase: "idle" | "running" | "done" | "error"; last?: string; diff?: DiffRow[]; slug?: string; version?: number; error?: string }>({ phase: "idle" });
@@ -20,28 +24,35 @@ export function Recheck({ guide }: { guide: Guide }) {
 
   return (
     <>
-      <button type="button" onClick={run} disabled={state.phase === "running"} className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-60">
+      <Button variant="primary" onClick={run} disabled={state.phase === "running"}>
+        {state.phase === "running" ? <LoaderCircle {...ICON} className="animate-spin" /> : <RefreshCw {...ICON} />}
         {state.phase === "running" ? "Re-checking…" : "Re-check"}
-      </button>
+      </Button>
       {state.phase !== "idle" && (
-        <div className="fixed inset-x-3 bottom-3 z-40 mx-auto max-h-[60vh] max-w-2xl overflow-auto rounded-xl border border-zinc-200 bg-white p-4 text-sm shadow-xl">
+        <div role="dialog" aria-label={`Re-check ${guide.app_name}`} className="fixed inset-x-3 bottom-3 z-40 mx-auto max-h-[60vh] max-w-[560px] overflow-auto rounded-[12px] border border-hairline bg-card p-4 text-body shadow-pop">
           <div className="flex items-center justify-between gap-2">
-            <b>Re-check {guide.app_name}</b>
-            {state.phase !== "running" && <button type="button" onClick={() => setState({ phase: "idle" })} className="text-zinc-400 hover:text-zinc-900" aria-label="Close">✕</button>}
+            <h2 className="text-h3 font-semibold text-label">Re-check {guide.app_name}</h2>
+            {state.phase !== "running" && (
+              <button type="button" onClick={() => setState({ phase: "idle" })} aria-label="Close" className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-label-2 transition duration-150 ease-out hover:bg-fill hover:text-label">
+                <X {...ICON} />
+              </button>
+            )}
           </div>
-          {state.phase === "running" && <p className="mt-2 truncate text-xs text-zinc-500">{state.last}</p>}
-          {state.phase === "error" && <p className="mt-2 text-red-700">{state.error}</p>}
+          {state.phase === "running" && <p className="mt-2 truncate font-mono text-caption text-label-2">{state.last}</p>}
+          {state.phase === "error" && <p className="mt-2 text-red [overflow-wrap:anywhere]">{state.error}</p>}
           {state.phase === "done" && state.version && (
-            <a href={`/guides/${state.slug}?v=${state.version}`} className="mt-1 block text-xs text-blue-700 underline">Saved as version {state.version}: open it</a>
+            <a href={`/guides/${state.slug}?v=${state.version}`} className="mt-1 inline-flex items-center gap-1 text-link hover:underline">
+              Saved as version {state.version}: open it <ArrowRight {...ICON} />
+            </a>
           )}
           {state.phase === "done" && (
-            state.diff!.length === 0 ? <p className="mt-2 text-zinc-600">No claims changed.</p> : (
-              <ul className="mt-2 space-y-2">
+            state.diff!.length === 0 ? <p className="mt-2 text-label-2">No claims changed.</p> : (
+              <ul className="mt-3 space-y-2.5">
                 {state.diff!.map((d, i) => (
-                  <li key={i} className="border-l-2 pl-2 text-xs" style={{ borderColor: d.change === "added" ? "#059669" : d.change === "removed" ? "#dc2626" : "#d97706" }}>
-                    <div className="text-[10px] uppercase tracking-wide text-zinc-400">{d.section} · {d.change}</div>
-                    {d.before && <div className="text-zinc-500 line-through decoration-zinc-300">{d.before}</div>}
-                    {d.after && <div className="text-zinc-900">{d.after}</div>}
+                  <li key={i} className={`border-l-2 pl-2.5 ${CHANGE[d.change]}`}>
+                    <div className="text-caption text-label-2">{d.section} · {d.change}</div>
+                    {d.before && <div className="text-label-2 line-through">{d.before}</div>}
+                    {d.after && <div className="text-label">{d.after}</div>}
                   </li>
                 ))}
               </ul>

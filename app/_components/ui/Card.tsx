@@ -1,0 +1,50 @@
+import type { ReactNode } from "react";
+
+/** A grouped surface (System Settings style): white/#2A2A2A card, hairline border, 10px radius. */
+export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
+  return (
+    <div id={id} className={`rounded-[10px] border border-hairline bg-card shadow-card ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+/** Rows inside a card, divided by hairline separators. */
+export function Rows({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`divide-y divide-separator ${className}`}>{children}</div>;
+}
+
+export function Row({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`px-4 py-3 ${className}`}>{children}</div>;
+}
+
+/** A labelled row: label on the left, value on the right (stacks on narrow screens). */
+export function FieldRow({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="text-body text-label">{label}</div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-body text-label-2 sm:justify-end">{children}</div>
+    </div>
+  );
+}
+
+/** A section: 15px heading (with an optional caption and actions), then its card. */
+export function Group({ id, title, caption, aside, children }: { id?: string; title: string; caption?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className="scroll-mt-20">
+      <div className="mb-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+        <div className="min-w-0">
+          <h2 id={id ? `${id}-title` : undefined} className="text-h3 font-semibold text-label">{title}</h2>
+          {caption && <p className="mt-0.5 text-caption text-label-2">{caption}</p>}
+        </div>
+        {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Empty state line inside a card. */
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-3 text-body text-label-2">{children}</p>;
+}
