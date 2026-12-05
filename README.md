@@ -1,82 +1,106 @@
 # OAuth Runway
 
-Look up an app and see how long until an agent's users can connect it, what blocks them, and what the agent already checked. Every claim is **tested** (an OAuth probe), **sourced** (URL + verbatim quote, re-checked) or **uncertain**. The A–E grade is computed from fields, never written by the model.
+Look up an app (Slack, Gmail, Zoho CRM, …) and see how long it takes before an AI agent's users can connect it over OAuth, what blocks them, and what the agent already checked. Each guide gives two clocks, **time to first connection** (you, in test mode) and **time to production** (any user), plus an A–E grade, the setup steps, scopes, limits, gotchas and blockers. Every claim carries its evidence.
 
-## Run
+## The problem: OAuth app review
+
+Registering an OAuth app takes minutes. Letting *any* user connect it often doesn't. Many providers put a review gate between the two, and their docs rarely say how long it takes:
+
+- **Google:** `gmail.send` is a *sensitive* scope (verification, estimated "10 Business days"). `gmail.readonly` is *restricted*: verification plus a CASA security assessment, estimated "6 weeks". So read-only is the harder one.
+- **Slack:** the Marketplace is "the only appropriate channel for commercially distributing apps", and non-Marketplace apps get 1 request per minute on `conversations.history`. Functional review takes "up to 10 weeks for new submissions".
+- **Notion:** a public connection can be used without listing it. The security review only applies to the optional Marketplace listing.
+
+These quotes are from the providers' own pages (sources in [docs/CORRECTIONS.md](docs/CORRECTIONS.md)). An agent builder planning a launch needs this per app, with sources, before writing code. Composio's managed OAuth apps can skip the gate where they exist, and each guide says whether one does.
+
+## How it works
+
+```
+resolve -> discover -> probe -> extract (5 sections) -> support check -> verify -> grade -> save
+```
+
+1. **Resolve** (`openai/gpt-oss-20b`): what the app is, and its official domains. Fake apps stop here.
+2. **Discover** (code, not an LLM loop): 6 Firecrawl searches, official domains only, up to 8 pages, with verbatim passages split into numbered sentences.
+3. **Probe**: the agent fetches the OAuth discovery document and calls the authorize endpoint with a dummy client id. It never signs in, submits forms or creates accounts.
+4. **Extract** (`openai/gpt-oss-120b`, falling back to `openai/gpt-oss-20b` when rate limited): five small strict-JSON calls. The model **selects sentence ids**; it never writes quotes.
+5. **Support check**: a second model checks that each quote backs its claim. **Verify**: every quote is fetched again and must be found on the page.
+6. **Grade**: deterministic code turns fields into A–E. The model never writes the grade.
+
+The UI streams these steps live (`/run`), and guides are saved with versions (`/guides/<slug>`, `?v=N`). Each guide exports as Markdown, a checklist or JSON for agents.
+
+## Evidence model
+
+Every claim is `{value, evidence}`, and the evidence is one of three kinds:
+
+| Kind | Meaning |
+|---|---|
+| **Tested** | The agent observed it itself: discovery document, authorize-endpoint response, developer console GET. Never written by a model. |
+| **Sourced** | An exact quote, selected by sentence id from an official page fetched in this run. It passed the support check and was found again by the verifier (`verified: true`). |
+| **Uncertain** | Everything else, with a note saying why (not cited, quote didn't support the claim, quote not found on re-fetch, section failed). |
+
+What follows from this:
+- The **review gate must be cited**. If it isn't, the guide says "Not graded", or gives a range such as "A–C · review requirement unknown". It lists what's unknown and which page would confirm it, with an email to the provider.
+- Lists (scopes, gotchas, requirements, blockers) are **sourced-only**: anything without a fetched source is dropped.
+- A claim the support check rejected never feeds the grade or its reason.
+- **Effort hours are our estimates**, shown as "Our estimate". Confidence scores exclude them.
+- **Wait times that no official page states stay null.** Nothing is guessed.
+
+## Key decisions
+
+- **Code decides, models select.** Discovery, page picking, quote building, grading and the provider email are code. Models fill small schemas and cite sentence ids. An unknown id makes the claim uncertain.
+- **Free-tier only.** The agent uses Groq (`openai/gpt-oss-120b` / `openai/gpt-oss-20b`) and Firecrawl's free plans. Everything is paced from the providers' own rate-limit headers.
+- **Quota-aware runs.** Before a run starts, the server checks the stored quota. If the run couldn't finish, nothing runs or gets saved, and the user sees "Free-tier quota reached. Try again in ~N min" with links to existing guides.
+- **A fallback model, not a second rotation.** `qwen/qwen3.8-27b` was removed from the default: its free tier allows 1,000 output tokens per minute and the scopes section asks for about 1,200, and it returned malformed JSON. A rate-limited section is re-run on `openai/gpt-oss-20b` instead.
+- **The sources changed the plan.** 17 documented corrections, e.g. Slack is D (not "medium"), Gmail read-only is harder than send, and GitHub's "no review" can't be sourced. See [docs/CORRECTIONS.md](docs/CORRECTIONS.md).
+
+## Verification
+
+Full results: [docs/VERIFICATION.md](docs/VERIFICATION.md) (also at `/report`). Regenerate it with `pnpm report`.
+
+- **AI-assisted check of 30 sampled claims** (24 from library guides, 6 from agent guides; seed 20261205). The verdicts come from an AI tool reading each source. **A person has not verified them.**
+  - Correct: 28 of 30 (93.3%; Wilson 95% CI 78.6% to 98.1%). Library 23 of 24, agent 5 of 6.
+  - Two rows are partial: V04 (the Composio callback URL is not on the cited page) and V30 (the Pipedrive "console" URL returns 200 but shows a "page doesn't exist" message).
+  - Five rows are flagged as possibly too lenient. V02 and V20 claim "no wait" from a redirect-URI quote, and V01, V10 and V19 are absence claims that no quote can prove.
+- **Automated checks** (code):
+  - All 161 sourced quotes in the six library guides were found again on a fresh fetch.
+  - Across 39 stored agent runs, the support check downgraded 47 of 234 claims, and the verifier found 254 of 265 quotes again and downgraded 11.
+
+## Limitations and free-tier constraints
+
+- **Groq free tier:** 8K tokens per minute and 200K tokens per day per model. A run takes 60–130 s, mostly pacing, within a 240 s budget. A day's quota covers a limited number of runs. After that, the app answers "busy".
+- **Firecrawl free plan:** 10 searches per minute, so searches are spaced 6.5 s apart (6 per run). A search that hits 429 is skipped and logged.
+- **Partial guides:** sections that hit rate limits are marked uncertain, and the guide says which sections failed. Several stored agent guides are partial for this reason.
+- **Absence claims** (no paid tier, no wait, no assessment) can't be proven by a quote.
+- **Approval waits** are only what providers state. No real approval was timed.
+- **Listing vs private:** where the docs describe review only for marketplace listings, review for unlisted apps stays unconfirmed.
+- **Resolve is not deterministic**, so the pages found can vary between runs.
+- **The per-IP rate limit** (5 runs per IP per hour) is in memory, per instance, so the deployment runs one replica.
+- **Probes:** some providers send unknown clients to sign-in first, so the probe can't tell whether a client id is valid there.
+
+## Run locally
 
 ```bash
 pnpm install
-cp .env.example .env        # fill in keys; .env is gitignored
-pnpm test                   # mocked LLM + mocked fetch, no network
+cp .env.example .env          # add GROQ_API_KEY and FIRECRAWL_API_KEY; .env is gitignored
+pnpm dev                      # http://localhost:3000 (home, /run, /guides/<slug>, /report, /ops)
+pnpm test                     # 267 tests, all offline (mocked models and fetches)
 pnpm typecheck
-pnpm check-quotes           # re-fetch every quote in data/guides
-pnpm generate "Pipedrive"   # live agent run from the terminal
-pnpm dev                    # POST /api/generate {query} -> SSE
+pnpm generate "Asana" --no-cache   # one live run from the terminal (checks the quota first)
+pnpm warm                     # pre-generate a list of apps, one at a time (skips apps with a done guide)
+pnpm check-quotes             # re-fetch every quote in the library guides
+pnpm report                   # docs/VERIFICATION.md + /report snapshot from the sample CSV and stored runs
 ```
 
-Warm the store when the free-tier quota is fresh (one app at a time, with pauses; waits or stops when the quota is busy). Apps that already have a done guide (library, or stored and not partial) are skipped unless `--force`:
+Requires Node 22+ and pnpm. SQLite is the default local store (`data/runs.db`, gitignored); set `DATABASE_URL` to a Postgres URL to use Postgres.
 
-```bash
-pnpm warm                              # Calendly, HubSpot, Asana, Pipedrive, Zoho CRM, Netflix
-pnpm warm --only "Asana,Trello" --pause 120 --max-wait 20
-pnpm warm --only "Calendly" --force    # re-run even though a done guide exists
-```
+## Deploy
 
-(It was called `pregenerate`; pnpm runs a script with that name as a pre-hook of `generate`, so `pnpm generate "X"` ran the whole list first.)
-
-## Verification and ops
-
-- **`/report`** and `docs/VERIFICATION.md` (`pnpm report`, no network calls): an **AI-assisted check** of 30 sampled claims (`docs/verification-sample.csv`). The verdicts came from an AI tool, not from a person, and nothing calls them more than that. The report shows the counts with a Wilson 95% interval, every row not marked correct, the rows whose verdicts may be too lenient, the automated checks (support check, quotes re-found on a fresh fetch), and the agent-vs-library comparison for GitHub and Slack. Rows re-checked later by the project owner get `checked_by = me` and appear in their own group.
-- **`/ops`**: the agent's own metrics from stored run traces: runs by status and result, per-model HTTP attempts / 429s / latency / tokens, failed sections and their recorded causes, fallback-model use, quota "busy" answers, Firecrawl searches. No IPs, keys, raw queries or org IDs.
+Railway: see [docs/DEPLOY.md](docs/DEPLOY.md) (config in `.railway/railway.ts`, health check `/api/health`, Postgres recommended, variable names).
 
 ## Layout
 
-- `lib/schema.ts`: guide schema and evidence rules.
-- `lib/grade.ts`: deterministic grader.
-- `lib/text.ts`: quote normaliser shared by check-quotes and the verifier.
-- `data/guides/`: six library guides, written from the providers' docs; every quote is re-checked by `pnpm check-quotes`.
-- `lib/agent/`: live pipeline: resolve, discover, probe, extract, verify, grade, save.
-  - `net.ts`: safe fetch. http/https only. Refuses private, loopback, link-local and metadata IPs, checked at DNS time and again at connect time. At most 5 redirects, each re-checked. 2 MB and 10 s limits. No cookies or credentials.
-  - `tools.ts`: search (Firecrawl), `fetch_page`, `probe_oauth`, `check_console`, and the budget.
-  - `draft.ts`: the code that enforces the evidence rules on the model's draft.
-  - `verify.ts`: re-fetches every quote.
-  - `store.ts`: Postgres via Drizzle, or SQLite.
-
-## Free-tier design
-
-The live runs use Groq's free tier, which allows 8,000 tokens per minute per model. The pipeline is built to fit that limit (see docs/CORRECTIONS.md, entry 10).
-
-- **Discovery is code, not an LLM tool loop.** It runs four fixed searches: `<app> OAuth app register`, `<app> OAuth scopes`, `<app> app review OR verification OR marketplace` and `<app> API rate limits`. Only results on the provider's official domains are kept, plus docs.composio.dev. The official domains come from the resolve step. At most 6 pages are fetched. The code keeps only the verbatim lines around OAuth terms, up to about 1,500 tokens per page. Because the quotes are copied straight from the page text, the verifier can find them again.
-- **Extraction is five small calls:** setup, scopes, review_gate (is review required, and what kind), review_details (security assessment, paid tier, test-mode cap, production stages and waits), and limits/gotchas. Each schema is under ~600 tokens and each request under ~4K. The model fills flat fields per claim (`value, evidence_kind, source_url, quote, note`) and code builds the claims. Every property is required, no extra properties are allowed, and unknown values are `null`. A section that still fails after one retry keeps its place, with its claims marked uncertain ("extraction failed: <reason>"). The rest are kept and the guide is partial. If the review gate is unknown, the guide shows **"Not graded: review requirements unknown"** instead of a grade, so a grade is never computed from placeholders.
-- **Quotes are selected, never written.** Every sentence in the passages is numbered `[P{n}.S{m}]`, and each is an exact substring of the fetched page. The model returns `cite_ids` instead of quote text. Code builds the quote by taking the cited sentences verbatim (one contiguous run from one passage) and sets `source_url` from that passage's page. An unknown ID is rejected and the claim becomes uncertain. The verifier still re-fetches every source and checks every quote.
-- **The review gate must be cited.** `required_for_production` and `kind` count only with a `cite_id` from a fetched page, and only after both the support check and the verifier pass them. Otherwise the guide shows "Not graded: review requirements unknown" instead of a grade. It lists what's unknown and which page would confirm it (the provider's app review or marketplace publishing policy), and includes a `provider_email_draft` that asks exactly those questions.
-- **Grade range when review is unknown.** If the gate isn't cited but setup is known, the guide shows a range such as "A–C · review requirement unknown" instead of only "Not graded". The low end assumes review isn't required. The high end assumes it is, using the hardest review kind a cited sentence supports, or `app_review` if none does. Everything else is graded as usual, and the result is deterministic. A single grade appears only when the gate is cited.
-- **Support check.** After cite resolution and before the verifier, (claim, quote) pairs are sent in batches of 8 to `openai/gpt-oss-20b` with strict JSON `{id, supports, reason}`. When `supports=false`, the claim becomes uncertain ("quote doesn't support the claim: <reason>"). A batch that fails stays unchecked and is never counted as supported. The trace records checked, downgraded and unchecked counts.
-- **Clean passages.** Before sentences are numbered, markdown images are removed, links are replaced by their text, bare URLs with query strings (signed URLs, tracking links) are dropped, and whitespace is collapsed. The verifier matches against the same cleaned text.
-- **Lists are sourced-only.** A scope, gotcha, requirement or blocker without a `source_url` fetched in this run is dropped. A list left empty shows one uncertain claim: "No sourced information found for this section".
-- **JS-rendered pages.** If an official page gives no passages over a plain fetch, it is re-fetched once through Firecrawl scrape, which renders JavaScript, and that text is used. The verifier re-checks that URL through the same fetcher. Two more discovery queries, `<app> developer API` and `<app> public API discontinued OR deprecated`, let "no public OAuth" be sourced.
-- **Shared hosting.** Resolve also returns the provider's exact docs hostnames (e.g. `pipedrive.readme.io`) and its marketplace, partner or app-directory hostnames (e.g. `marketplace.zoho.com`), and those count as official. On readme.io, gitbook.io, notion.site, github.io, zendesk.com, intercom.help, helpscoutdocs.com, webflow.io and vercel.app, only the exact hostname from resolve counts as official (`pipedrive.readme.io`), never the whole domain.
-- **Per-call timing.** The trace's `llm_calls` records every model HTTP attempt: our own wait (pacing or retry-after), request (send to headers), response (headers to body), and Groq's reported queue time and total time.
-- **One model per step, with a fallback.** Resolve uses `openai/gpt-oss-20b` and extraction uses `openai/gpt-oss-120b`. Groq sets limits per model (each: 30 RPM, 1K RPD, 8K TPM, 200K TPD). When an extraction call is rate limited (a 429 whose retry-after is past the run budget, or a second 429), that section is re-run on `openai/gpt-oss-20b`; it's marked uncertain only if both models are rate limited. The trace's `section_models` records which model filled each section. `GROQ_EXTRACT_FALLBACK_MODEL=none` turns the fallback off. `qwen/qwen3.8-27b` is opt-in only (`GROQ_EXTRACT_ALT_MODEL=qwen/qwen3.8-27b` alternates sections with it): its free tier allows 1,000 output tokens per minute, the scopes section asks for about 1,200, and it returned malformed JSON in live runs.
-- **Quota-aware runs.** Before a run starts, the server checks the stored quota: Groq `x-ratelimit-*` headers from the last calls, a daily-limit 429 (retry-after over a minute), Groq daily tokens estimated from our own run traces (Groq sends no daily-token header), a Firecrawl 429, and Firecrawl's remaining credits (`/v2/team/credit-usage`). If a run couldn't finish, it doesn't start: the user sees "Free-tier quota reached. Try again in ~N min" and links to existing guides. Nothing is run or saved.
-- **Firecrawl pacing.** At most 6 searches per run (1 resolve + 5 discovery queries; resolve's hits are reused when picking pages), spaced 6.5 s apart process-wide, because the free plan allows 10 /search and 10 /scrape requests per minute. A 429 skips that query and is logged.
-- **Guides persist.** Generated guides are kept (the 24 h window only decides whether a lookup reuses a guide instead of running). Each run, including "Re-check", saves a new version; the guide page links earlier versions (`?v=N`). The home page lists "Generated by the agent" next to the library.
-- **Pacing from real numbers.** The client reads Groq's `x-ratelimit-remaining-tokens` and `x-ratelimit-reset-tokens` headers after every response. It sizes the next call from real usage plus a 15% margin, and waits only when that call won't fit. `reasoning_effort` is `low`, and output tokens are capped per call. On a 429 it waits for `retry-after` once. If the retry also fails, the section is marked uncertain ("model rate limit"). On `output_parse_failed`, it retries once with a shorter prompt. Nothing loops, and every wait is streamed to the UI as a step event.
-- **240 s budget** per run on the free tier, because pacing needs the time. It is 90 s with Anthropic, and `RUN_BUDGET_MS` overrides either.
-
-## Budgets
-
-- **Time:** 90 s per run (240 s on Groq's free tier).
-- **Page fetches:** at most 12, counting docs pages (up to 6 from search), JS re-fetches, the console check and the Composio toolkit page.
-- **Searches:** at most 6 (1 for resolve, 5 fixed discovery queries with the review-gate queries early), spaced for Firecrawl's free tier. Up to 8 docs pages; 14 page fetches in all.
-- **Probe requests:** capped separately at 8.
-- **Verifier:** its re-fetches only revisit pages already read in the run, so they aren't counted again.
-- **Over budget:** the guide is saved with `partial: true`.
-
-## Limitations
-
-- **Rate limit is in memory, per server instance.** The limit is 5 runs per IP per hour. It resets on restart, and serverless instances don't share it. Production would need a shared store such as Redis or a database table.
-- **The OAuth probe can't tell whether a client_id is valid when the provider sends unknown clients to sign-in first.** Pipedrive and Zoho both do this, so the probe records the redirect rather than an error.
-- **The client IP comes from `x-forwarded-for`.** That header is only trustworthy behind a proxy that sets it.
-- **Effort hours are the agent's estimates** (`estimate: true`). Confidence scores exclude them.
-- **Grade E (no public third-party OAuth) needs a fetched page as evidence.** If the model can't cite one, the guide is saved as partial and flagged "NOT BACKED".
+- `lib/agent/`: the pipeline (`pipeline.ts`), discovery, probes, extraction schemas (`draft.ts`), support check, verifier, Groq client and pacing, quota, store (SQLite or Postgres via Drizzle), SSRF-guarded fetch (`net.ts`).
+- `lib/grade.ts`: deterministic grade, clocks, confidence and range. `lib/schema.ts`: the guide schema and evidence rules.
+- `lib/report/`: the verification report and `/ops` (shared document model, CSV parser, Wilson interval).
+- `data/guides/`: six library guides, written from the providers' docs. Every quote is re-checked by `pnpm check-quotes`.
+- `app/`: home, live run, guide pages, exports, `/report`, `/ops`, `/api/generate` (SSE), `/api/health`.
+- `docs/`: [HANDOFF](docs/HANDOFF.md), [CORRECTIONS](docs/CORRECTIONS.md), [VERIFICATION](docs/VERIFICATION.md), [DEPLOY](docs/DEPLOY.md), [SUBMISSION](docs/SUBMISSION.md), and the verification sample.

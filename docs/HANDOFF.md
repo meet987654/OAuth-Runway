@@ -1,6 +1,6 @@
 # OAuth Runway: handoff
 
-Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs and fallback model (corrections 16–17), P4 (verification sample, AI-assisted check, `/report`, `/ops`). **Left: P5 only** (see the end of this file).
+Written for a fresh session. Done: backend (P0–P2), UI (P3), quota-aware runs and fallback model (corrections 16–17), P4 (verification sample, AI-assisted check, `/report`, `/ops`), P5 in the repo (Railway config, README, secret scan, submission checklist). **Left: the owner deploys on Railway and fills in `docs/SUBMISSION.md`.**
 
 OAuth Runway takes an app name and returns a guide to getting a working OAuth integration with that app. The guide lists the setup stages and the review or approval gate, with the scopes, limits, gotchas and blockers. It also gives a deterministic grade from A (self-serve) to E (no public OAuth), with every claim backed by evidence.
 
@@ -118,13 +118,13 @@ On Windows Git Bash, run the binaries directly: `./node_modules/.bin/tsc --noEmi
 
 ## Environment variables (names only; see `.env.example`)
 
-`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_EXTRACT_FALLBACK_MODEL` (default `openai/gpt-oss-20b`, `none` = off), `GROQ_EXTRACT_ALT_MODEL` (opt-in, unset by default), `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`.
+`GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_RESOLVE_MODEL`, `GROQ_EXTRACT_FALLBACK_MODEL` (default `openai/gpt-oss-20b`, `none` = off), `GROQ_EXTRACT_ALT_MODEL` (opt-in, unset by default), `GROQ_TPM_LIMIT`, `FIRECRAWL_API_KEY`, `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `DATABASE_URL`, `RUN_BUDGET_MS`, `TRUSTED_PROXY_HOPS` (per-IP limit; Railway: 1).
 
 The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs.db`, which is gitignored.
 
 ## Tests
 
-262 tests in 13 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/report.test.ts` covers the report (wording rule, counts, Wilson CI, re-check group, loud failures) and /ops (metrics, no queries/IPs/org IDs). `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
+267 tests in 14 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/report.test.ts` covers the report (wording rule, counts, Wilson CI, re-check group, loud failures) and /ops (metrics, no queries/IPs/org IDs). `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -160,6 +160,11 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 - Footer links Home, Verification report, Ops (`app/layout.tsx`). `/report` reads the CSV and CORRECTIONS at request time (`outputFileTracingIncludes` in `next.config.ts`).
 - Both pages read the **local** store (`data/runs.db`). A deployed instance has its own store, so its `/ops` and the report's run sections start empty until runs happen there.
 
-## Next: P5 (only thing left)
+## P5: done in the repo
 
-Deploy, README pass, secret scan, no video. The user will send the P5 prompt. Constraints that carry over: no live generations unless asked, no co-author lines, secret scan before each push, never relabel AI-assisted verdicts.
+- **Deploy:** `.railway/railway.ts` (Railway IaC; `railway.json` is deprecated and new services can't use it). Build `pnpm build`, start `pnpm start` (`$PORT`), health check `/api/health` (`app/api/health/route.ts`: 200 `{ok, db, library}`, 503 without details), 1 replica, Postgres referenced as `DATABASE_URL`, secrets via `preserve()`. Dev dependency `railway` (the official SDK) typechecks the file. Steps and every variable name: `docs/DEPLOY.md`.
+- **Rate limit IP:** `clientIp` uses the right-most `X-Forwarded-For` entry, `TRUSTED_PROXY_HOPS` from the right (Railway: 1). The left-most entry is client-controlled; `X-Real-IP` is ignored.
+- **/report on a deployed server** renders the committed snapshot `docs/verification-report.json` (written by `pnpm report` with `docs/VERIFICATION.md`; a test checks they match), so it doesn't depend on the deployed store. `/ops` reads the deployed store and starts empty.
+- **Secret scan (working tree + all 28 commits, 2026-12-05):** no keys. The only `org_` match is the fake fixture `org_0fake…` (a made-up id) in the redaction tests. `.env` and `data/runs.db` are ignored and never committed; the only `.env*` path in history is `.env.example`.
+- `next build` passes; `next start` served `/api/health`, `/report`, `/ops` and `/` with 200 locally.
+- **Left for the owner:** create the Railway project, set `GROQ_API_KEY` and `FIRECRAWL_API_KEY`, apply, generate a domain, run the checklist in `docs/SUBMISSION.md` (live URL and repo URL blanks). No video.
