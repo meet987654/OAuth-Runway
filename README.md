@@ -2,6 +2,15 @@
 
 Look up an app (Slack, Gmail, Zoho CRM, …) and see how long it takes before an AI agent's users can connect it over OAuth, what blocks them, and what the agent already checked. Each guide gives two clocks, **time to first connection** (you, in test mode) and **time to production** (any user), plus an A–E grade, the setup steps, scopes, limits, gotchas and blockers. Every claim carries its evidence.
 
+![Home: search an app, library with grades and both clocks](docs/screenshots/home-light-1280.png)
+
+<p>
+  <img src="docs/screenshots/gmail-popover-light-1280.png" alt="Gmail guide: an evidence popover with the quote, its source and the verify status" width="49%">
+  <img src="docs/screenshots/progress-dark-1280.png" alt="Live run in dark mode: each step with a spinner, check or warning and its time" width="49%">
+</p>
+
+More screens, in light and dark at 1280 and 375 px wide: [docs/screenshots](docs/screenshots).
+
 ## The problem: OAuth app review
 
 Registering an OAuth app takes minutes. Letting *any* user connect it often doesn't. Many providers put a review gate between the two, and their docs rarely say how long it takes:
@@ -82,8 +91,9 @@ Full results: [docs/VERIFICATION.md](docs/VERIFICATION.md) (also at `/report`). 
 pnpm install
 cp .env.example .env          # add GROQ_API_KEY and FIRECRAWL_API_KEY; .env is gitignored
 pnpm dev                      # http://localhost:3000 (home, /run, /guides/<slug>, /report, /ops)
-pnpm test                     # 267 tests, all offline (mocked models and fetches)
+pnpm test                     # 273 tests, all offline (mocked models and fetches)
 pnpm typecheck
+pnpm lint
 pnpm generate "Asana" --no-cache   # one live run from the terminal (checks the quota first)
 pnpm warm                     # pre-generate a list of apps, one at a time (skips apps with a done guide)
 pnpm check-quotes             # re-fetch every quote in the library guides
@@ -103,4 +113,5 @@ Railway: see [docs/DEPLOY.md](docs/DEPLOY.md) (config in `.railway/railway.ts`, 
 - `lib/report/`: the verification report and `/ops` (shared document model, CSV parser, Wilson interval).
 - `data/guides/`: six library guides, written from the providers' docs. Every quote is re-checked by `pnpm check-quotes`.
 - `app/`: home, live run, guide pages, exports, `/report`, `/ops`, `/api/generate` (SSE), `/api/health`.
+- `app/_components/ui/`: the design system (macOS-style, light and dark): Toolbar, Sidebar, Card, Badge, EvidencePill, Segmented, Toggle, Banner, StatTile, Table, Button. Colours, type scale and shadows are CSS variables in `app/globals.css` (`@theme`); only those tokens exist as Tailwind colours.
 - `docs/`: [HANDOFF](docs/HANDOFF.md), [CORRECTIONS](docs/CORRECTIONS.md), [VERIFICATION](docs/VERIFICATION.md), [DEPLOY](docs/DEPLOY.md), [SUBMISSION](docs/SUBMISSION.md), and the verification sample.

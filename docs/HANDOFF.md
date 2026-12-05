@@ -124,7 +124,7 @@ The current setup uses Groq (free tier) and Firecrawl, with SQLite at `data/runs
 
 ## Tests
 
-267 tests in 14 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/report.test.ts` covers the report (wording rule, counts, Wilson CI, re-check group, loud failures) and /ops (metrics, no queries/IPs/org IDs). `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
+273 tests in 15 files (`tests/`), all passing, all offline (see the latest commit). Typecheck is clean. `tests/report.test.ts` covers the report (wording rule, counts, Wilson CI, re-check group, loud failures) and /ops (metrics, no queries/IPs/org IDs). `tests/quota.test.ts` covers the busy check, Firecrawl spacing and guide versions; `tests/scripts.test.ts` checks that no package script is a pre/post hook of another, the warm planning, and the default extraction models (no qwen).
 
 Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM and fake fetchers. It covers:
 
@@ -159,6 +159,18 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 - **Ops:** `lib/report/ops.ts` + `lib/report/loadOps.ts`, page `app/ops/page.tsx`: runs by status/result, per-model attempts / 429s / latency / tokens, failed sections with causes, fallback use, busy count (`noteBusy` in `quota.ts`, kv `busy_log`, counted from this commit on), Firecrawl searches, stored quota snapshot. No API calls; text goes through `redactIds`; runs are listed by slug, never by raw query.
 - Footer links Home, Verification report, Ops (`app/layout.tsx`). `/report` reads the CSV and CORRECTIONS at request time (`outputFileTracingIncludes` in `next.config.ts`).
 - Both pages read the **local** store (`data/runs.db`). A deployed instance has its own store, so its `/ops` and the report's run sections start empty until runs happen there.
+
+## UI (macOS-style redesign, visual only)
+
+- Design tokens in `app/globals.css` (`--sys-*` raw values for light and dark via `prefers-color-scheme`, mapped in `@theme inline`; `--color-*: initial` so only tokens exist). Type: 13 body, 11 caption, 15/20/28 headings, weights 400/500/600. Fonts: system stack, Inter via `next/font` as the fallback.
+- Components in `app/_components/ui/` (Toolbar, Sidebar, Card/Group/Rows, Badge/GradeBadge, EvidencePill, Segmented, Toggle, Banner, StatTile, Table, Button). Icons: `lucide-react` only. No Radix: the popover and the switch are hand-built (keyboard, Esc, aria).
+- `EvidencePill` popover is `position: fixed` so tables don't clip it; it closes on scroll, outside click and Esc. Without JS, CSS hover/focus still opens it.
+- Blue text and blue buttons use deeper shades of the system blue (`--sys-link`, `--sys-accent-strong`) so they pass WCAG AA; the pure system blue is for fills, rings and switches.
+- `/report` and `/ops` tiles: `lib/report/tiles.ts` (report tiles are read back from the committed report, so they can't disagree with VERIFICATION.md).
+- `tests/ui.test.ts` guards: no raw Tailwind palette colours in `app/`, no emoji, no bold weight, lucide-only icons.
+- `pnpm lint` (ESLint 9 + `eslint-config-next`).
+- Screenshots: `docs/screenshots/` (taken with `/api/generate` replaced in the browser by fixture streams: no live runs). Files over 300 KB are listed in `docs/screenshots/.gitignore`.
+- On Windows/OneDrive, `next build` can lose files in `.next` mid-build (missing `BUILD_ID` or chunk); `rm -rf .next` and rebuild.
 
 ## P5: done in the repo
 

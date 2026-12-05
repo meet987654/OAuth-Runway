@@ -22,7 +22,7 @@ No video.
 - [ ] An unknown app (e.g. "Flurbix") ends in "Couldn't identify this app".
 - [ ] `/report` shows the AI-assisted check (28 of 30 correct), labelled as not verified by a person.
 - [ ] `/ops` loads (empty run tables on a fresh deploy are expected).
-- [ ] Footer links (Home, Verification report, Ops) work.
+- [ ] Toolbar links (Library, Report, Ops) and the toolbar search work; light and dark mode both look right; a phone-width window (375 px) has no sideways scroll.
 
 ## Repo
 
