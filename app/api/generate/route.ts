@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getModels } from "@/lib/agent/llm";
 import { CACHE_MS, normKey, runAgent } from "@/lib/agent/pipeline";
 import { clientIp, RateLimiter } from "@/lib/agent/ratelimit";
-import { quotaFor, runModels } from "@/lib/agent/quota";
+import { noteBusy, quotaFor, runModels } from "@/lib/agent/quota";
 import { getStore } from "@/lib/agent/store";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { firecrawlScraper, firecrawlSearcher } from "@/lib/agent/tools";
@@ -38,6 +38,7 @@ export async function POST(req: Request) {
   // Free-tier quota: answer "busy" before using the visitor's run allowance; nothing runs, nothing is saved.
   const busy = await quotaFor(store, runModels(models), process.env.FIRECRAWL_API_KEY, models.provider === "groq")().catch(() => null);
   if (busy) {
+    await noteBusy(store, "web");
     const [lib, gen] = await Promise.all([libraryGuides(), recentGenerated(6)]);
     const guides = [...lib.map((g) => ({ slug: g.slug, app_name: g.app_name })), ...gen.map((g) => ({ slug: g.slug, app_name: g.guide.app_name }))];
     return new Response(sse({ step: "quota", status: "error", detail: busy.reasons.join("; ") }) + sse({ busy: true, message: busy.message, retry_in_s: busy.retry_in_ms === null ? null : Math.ceil(busy.retry_in_ms / 1000), guides }), {

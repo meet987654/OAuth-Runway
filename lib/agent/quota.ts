@@ -91,6 +91,14 @@ export function dailyTokensLeft(usage: { at: number; t: number }[], tpd: number,
   return Math.min(tpd, level + (now - t) * rate);
 }
 
+/** Busy answers, counted for /ops (busy runs save no trace). Counting starts when this was added. */
+export type BusyLog = { count: number; first_at: number; last_at: number; by_source: Record<string, number> };
+export async function noteBusy(store: Store, source: "web" | "cli", now = Date.now()) {
+  const b = (await store.getKv<BusyLog>("busy_log").catch(() => null)) ?? { count: 0, first_at: now, last_at: now, by_source: {} };
+  b.count++; b.last_at = now; b.by_source[source] = (b.by_source[source] ?? 0) + 1;
+  await store.setKv("busy_log", b).catch(() => undefined);
+}
+
 export type Busy = { busy: true; message: string; retry_in_ms: number | null; reasons: string[] };
 
 export const busyMessage = (ms: number | null) =>

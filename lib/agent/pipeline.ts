@@ -18,7 +18,7 @@ import { safeFetch } from "./net";
 import { redactIds } from "./redact";
 import type { RunTrace, StepEvent, Store } from "./store";
 import { Budget, BudgetExceeded, DEFAULT_BUDGET, FIRECRAWL_INTERVAL_MS, Toolbox, type BudgetLimits, type ConsoleCheck, type Fetcher, type Page, type ProbeResult, type SearchHit, type Searcher } from "./tools";
-import { persistQuota, type Busy } from "./quota";
+import { noteBusy, persistQuota, type Busy } from "./quota";
 import { checkSupport, type SupportReport } from "./support";
 import { verifyGuide, type VerifyReport } from "./verify";
 
@@ -186,6 +186,7 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
   if (deps.quota) {
     const busy = await deps.quota().catch(() => null);
     if (busy) {
+      await noteBusy(deps.store, "cli");
       emit("quota", "error", `${busy.message} (${busy.reasons.join("; ")})`);
       return { status: "busy", slug: null, message: busy.message, retry_in_ms: busy.retry_in_ms, busy_reasons: busy.reasons, trace: trace("error", null, null, busy.reasons.join("; ")) };
     }
