@@ -96,38 +96,54 @@ export type Busy = { busy: true; message: string; retry_in_ms: number | null; re
 export const busyMessage = (ms: number | null) =>
   `Free-tier quota reached. Try again ${ms === null ? "later" : `in ~${Math.max(1, Math.ceil(ms / 60_000))} min`}`;
 
+/** Groq models a run needs: resolve, and for extraction the primary OR its fallback (a group), plus an opt-in alt. */
+export function runModels(m: { resolve: { model: string }; extract: { model: string }; extractAlt?: { model: string }; extractFallback?: { model: string } }): (string | string[])[] {
+  return [m.resolve.model, m.extractFallback ? [m.extract.model, m.extractFallback.model] : m.extract.model, ...(m.extractAlt ? [m.extractAlt.model] : [])];
+}
+
 /**
- * Can a run start now? `models`: every Groq model the run will call. `credits`: Firecrawl's remaining credits
+ * Can a run start now? `models`: every Groq model the run will call; a group (array) is busy only when all its
+ * members are (a fallback can stand in). `credits`: Firecrawl's remaining credits
  * (null = unknown, e.g. the check failed: not a reason to refuse). Returns null when the run can go ahead.
  */
-export async function checkQuota(store: Store, opts: { models: string[]; now?: number; firecrawl?: boolean; credits?: () => Promise<number | null> }): Promise<Busy | null> {
+export async function checkQuota(store: Store, opts: { models: (string | string[])[]; now?: number; firecrawl?: boolean; credits?: () => Promise<number | null> }): Promise<Busy | null> {
   const now = opts.now ?? Date.now();
   const q = await loadQuota(store);
   const reasons: string[] = [];
   const waits: (number | null)[] = [];
-
-  // Groq: a daily-limit 429, or requests-per-day nearly used up.
-  for (const m of opts.models) {
-    const s = q.groq[m];
-    if (s?.blocked_until && s.blocked_until > now) { reasons.push(s.why ?? `${m} blocked`); waits.push(s.blocked_until - now); }
-    else if (s?.rpd_remaining !== undefined && s.rpd_remaining < 10 && (s.rpd_reset_at ?? 0) > now) {
-      reasons.push(`${m}: ${s.rpd_remaining} requests left today`); waits.push(s.rpd_reset_at! - now);
-    }
-  }
-
-  // Groq daily tokens, estimated from our own runs in the last 24 h.
   const runs = (await store.runTokensSince(now - DAY).catch(() => [])).sort((a, b) => a.created_at - b.created_at);
-  for (const m of opts.models) {
-    const tpd = GROQ_TPD[m];
-    if (!tpd) continue;
-    const per = runs.map((r) => ({ at: r.created_at, t: (r.by_model[m]?.input ?? 0) + (r.by_model[m]?.output ?? 0) })).filter((x) => x.t > 0);
-    const expected = per.length ? Math.ceil((per.reduce((a, x) => a + x.t, 0) / per.length) * 1.2) : DEFAULT_RUN_TOKENS;
-    const left = dailyTokensLeft(per, tpd, now);
-    if (left < expected) {
-      const used = per.reduce((a, x) => a + x.t, 0);
-      reasons.push(`${m}: ~${Math.round(left / 1000)}K of ${tpd / 1000}K daily tokens left, a run needs ~${Math.round(expected / 1000)}K (estimate from our runs: ${Math.round(used / 1000)}K used in 24 h)`);
-      waits.push(Math.ceil(((expected - left) / tpd) * DAY));
+
+  /** Why one Groq model can't take a run now, and for how long (the longest of its reasons). */
+  const groqBusy = (m: string): { reasons: string[]; wait: number } | null => {
+    const rs: string[] = [];
+    const ws: number[] = [];
+    const s = q.groq[m];
+    // A daily-limit 429, or requests-per-day nearly used up.
+    if (s?.blocked_until && s.blocked_until > now) { rs.push(s.why ?? `${m} blocked`); ws.push(s.blocked_until - now); }
+    else if (s?.rpd_remaining !== undefined && s.rpd_remaining < 10 && (s.rpd_reset_at ?? 0) > now) {
+      rs.push(`${m}: ${s.rpd_remaining} requests left today`); ws.push(s.rpd_reset_at! - now);
     }
+    // Daily tokens, estimated from our own runs in the last 24 h.
+    const tpd = GROQ_TPD[m];
+    if (tpd) {
+      const per = runs.map((r) => ({ at: r.created_at, t: (r.by_model[m]?.input ?? 0) + (r.by_model[m]?.output ?? 0) })).filter((x) => x.t > 0);
+      const expected = per.length ? Math.ceil((per.reduce((a, x) => a + x.t, 0) / per.length) * 1.2) : DEFAULT_RUN_TOKENS;
+      const left = dailyTokensLeft(per, tpd, now);
+      if (left < expected) {
+        const used = per.reduce((a, x) => a + x.t, 0);
+        rs.push(`${m}: ~${Math.round(left / 1000)}K of ${tpd / 1000}K daily tokens left, a run needs ~${Math.round(expected / 1000)}K (estimate from our runs: ${Math.round(used / 1000)}K used in 24 h)`);
+        ws.push(Math.ceil(((expected - left) / tpd) * DAY));
+      }
+    }
+    return rs.length ? { reasons: rs, wait: Math.max(...ws) } : null;
+  };
+
+  for (const entry of opts.models) {
+    const group = Array.isArray(entry) ? entry : [entry];
+    const busy = group.map(groqBusy);
+    if (busy.some((b) => b === null)) continue; // at least one model in the group can take the run
+    for (const b of busy) reasons.push(...b!.reasons);
+    waits.push(Math.min(...busy.map((b) => b!.wait))); // free when the first of them is
   }
 
   // Firecrawl.
@@ -145,8 +161,8 @@ export async function checkQuota(store: Store, opts: { models: string[]; now?: n
 }
 
 /** The check for a run with these models (resolve, extract, extract-alt), plus Firecrawl when it has a key. */
-export function quotaFor(store: Store, models: string[], firecrawlKey: string | undefined, groq = true): () => Promise<Busy | null> {
-  return () => checkQuota(store, { models: groq ? [...new Set(models)] : [], firecrawl: !!firecrawlKey, credits: firecrawlCredits(firecrawlKey) });
+export function quotaFor(store: Store, models: (string | string[])[], firecrawlKey: string | undefined, groq = true): () => Promise<Busy | null> {
+  return () => checkQuota(store, { models: groq ? models : [], firecrawl: !!firecrawlKey, credits: firecrawlCredits(firecrawlKey) });
 }
 
 /** Firecrawl's remaining credits (GET /v2/team/credit-usage). Null when unknown. */

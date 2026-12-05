@@ -101,8 +101,10 @@ export type Models = {
   resolve: Llm;
   /** The five section extractions. */
   extract: Llm;
-  /** Optional second extraction model: odd sections use it (its own per-model free-tier quota). */
+  /** Opt-in second extraction model (GROQ_EXTRACT_ALT_MODEL): odd sections use it. Off by default. */
   extractAlt?: Llm;
+  /** Used for a section when its model is rate limited (429 with a retry-after past the run budget). */
+  extractFallback?: Llm;
   /** Run budget: 90 s on Anthropic (PRD), 240 s on Groq's free tier (TPM pacing needs the time). */
   budgetMs: number;
 };
@@ -112,6 +114,21 @@ export type Models = {
  * is set (the PRD default), else Groq when GROQ_API_KEY is set. On Groq, resolve and extract use different
  * models so each has its own per-model rate limit.
  */
+/**
+ * Groq extraction models from the environment. Default: openai/gpt-oss-120b, then openai/gpt-oss-20b as fallback,
+ * no alternation. GROQ_EXTRACT_ALT_MODEL opts into alternation; GROQ_EXTRACT_FALLBACK_MODEL=none turns the fallback off.
+ */
+export function extractChain(env: Record<string, string | undefined>, d: { primary: string; fallback: string }) {
+  const primary = env.GROQ_MODEL?.trim() || d.primary;
+  const alt = env.GROQ_EXTRACT_ALT_MODEL?.trim();
+  const fb = env.GROQ_EXTRACT_FALLBACK_MODEL?.trim() || d.fallback;
+  return {
+    primary,
+    ...(alt && alt !== "none" && alt !== primary ? { alt } : {}),
+    ...(fb !== "none" && fb !== primary ? { fallback: fb } : {}),
+  };
+}
+
 export async function getModels(): Promise<Models> {
   const forced = process.env.LLM_PROVIDER?.trim().toLowerCase();
   const provider = forced || (process.env.ANTHROPIC_API_KEY ? "anthropic" : process.env.GROQ_API_KEY ? "groq" : "");
@@ -120,14 +137,17 @@ export async function getModels(): Promise<Models> {
     return { provider, resolve: llm, extract: llm, budgetMs: Number(process.env.RUN_BUDGET_MS) || 90_000 };
   }
   if (provider === "groq") {
-    const { groqLlm, GROQ_RESOLVE_MODEL, GROQ_EXTRACT_MODEL, GROQ_EXTRACT_ALT_MODEL } = await import("./groq");
-    // GROQ_EXTRACT_ALT_MODEL=none turns alternation off.
-    const alt = (process.env.GROQ_EXTRACT_ALT_MODEL ?? GROQ_EXTRACT_ALT_MODEL).trim();
+    const { groqLlm, GROQ_RESOLVE_MODEL, GROQ_EXTRACT_MODEL, GROQ_EXTRACT_FALLBACK_MODEL } = await import("./groq");
+    const chain = extractChain(process.env, { primary: GROQ_EXTRACT_MODEL, fallback: GROQ_EXTRACT_FALLBACK_MODEL });
+    // One client per model, so pacing (rate-limit headers) is shared when the same model has two roles.
+    const clients = new Map<string, Llm>();
+    const client = (m: string) => clients.get(m) ?? clients.set(m, groqLlm(m)).get(m)!;
     return {
       provider,
-      resolve: groqLlm(process.env.GROQ_RESOLVE_MODEL || GROQ_RESOLVE_MODEL),
-      extract: groqLlm(process.env.GROQ_MODEL || GROQ_EXTRACT_MODEL),
-      ...(alt && alt !== "none" ? { extractAlt: groqLlm(alt) } : {}),
+      resolve: client(process.env.GROQ_RESOLVE_MODEL || GROQ_RESOLVE_MODEL),
+      extract: client(chain.primary),
+      ...(chain.alt ? { extractAlt: client(chain.alt) } : {}),
+      ...(chain.fallback ? { extractFallback: client(chain.fallback) } : {}),
       budgetMs: Number(process.env.RUN_BUDGET_MS) || 240_000,
     };
   }

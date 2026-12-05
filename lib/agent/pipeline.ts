@@ -36,7 +36,8 @@ export const normKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(
 
 export type RunDeps = {
   /** extractAlt: alternate extraction sections between extract and this model (each has its own free-tier quota). */
-  models: { resolve: Llm; extract: Llm; extractAlt?: Llm };
+  /** extractFallback: used for a section whose model is rate limited (both limited: the section is uncertain). */
+  models: { resolve: Llm; extract: Llm; extractAlt?: Llm; extractFallback?: Llm };
   /** Pre-run quota check: a Busy result stops the run before it spends anything; nothing is saved. */
   quota?: () => Promise<Busy | null>;
   store: Store;
@@ -152,7 +153,7 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
     llm_calls: llmCalls,
     ...(supportCheck ? { support_check: supportCheck } : {}),
     ...(Object.keys(sectionModels).length ? { section_models: sectionModels } : {}),
-    ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model, ...(deps.models.extractAlt ? [deps.models.extractAlt.model] : [])])].join(" + "), created_at: now(),
+    ms: budget.elapsed(), model: [...new Set([deps.models.resolve.model, deps.models.extract.model, ...(deps.models.extractAlt ? [deps.models.extractAlt.model] : []), ...Object.values(sectionModels)])].join(" + "), created_at: now(),
   });
   const usage = (model: string, m: Anthropic.Beta.BetaMessage) => {
     budget.addUsage(m.usage);
@@ -332,7 +333,7 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
       emit("extract", "error", `${section}: skipped, run budget used up`);
       continue;
     }
-    const call = async (chars: number, extra = ""): Promise<unknown> => {
+    const call = async (llm: Llm, chars: number, extra = ""): Promise<unknown> => {
       const sources = sectionSources(numbered, section, chars);
       const r = await llm.parse({
         system: SECTION_SYSTEM[section],
@@ -347,15 +348,17 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
       return r.parsed;
     };
     let retried = false;
-    try {
+    // One section with one model: one retry on unparseable output, one on an uncited "no public OAuth".
+    const extractWith = async (m: Llm): Promise<unknown> => {
+      retried = false;
       let result: unknown;
       try {
-        result = await call(SECTION_SOURCE_CHARS);
+        result = await call(m, SECTION_SOURCE_CHARS);
       } catch (e) {
         if (!(e instanceof ModelOutputError)) throw e;
         emit("extract", "error", `${section}: ${e.message.slice(0, 300)}; retrying once with a shorter prompt`);
         retried = true;
-        result = await call(SECTION_SOURCE_CHARS / 2);
+        result = await call(m, SECTION_SOURCE_CHARS / 2);
       }
       // Grade E needs a fetched page behind "no public OAuth"; one retry with that feedback if it isn't.
       if (section === "setup" && !retried) {
@@ -364,11 +367,30 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
         if (s.public_third_party_oauth.value === false && !(c.ok && mapper.fetchedOk(c.url))) {
           emit("extract", "error", `${section}: "no public OAuth" not backed by a fetched page; retrying once`);
           retried = true;
-          result = await call(SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the sentence id that shows it in cite_ids, or set it null if no sentence shows it.`);
+          result = await call(m, SECTION_SOURCE_CHARS, `\n\nYour previous answer set public_third_party_oauth=false without citing one of the <source> urls. Cite the sentence id that shows it in cite_ids, or set it null if no sentence shows it.`);
+        }
+      }
+      return result;
+    };
+    const fallback = deps.models.extractFallback;
+    try {
+      let result: unknown;
+      try {
+        result = await extractWith(llm);
+      } catch (e) {
+        // Rate limited (retry-after past the run budget, or a second 429): the fallback model has its own quota.
+        if (!(e instanceof ModelRateLimitError) || !fallback || fallback.model === llm.model) throw e;
+        emit("extract", "info", `${section}: ${llm.model} rate limited (${e.message.slice(0, 200)}); switching to ${fallback.model}`);
+        sectionModels[section] = fallback.model;
+        try {
+          result = await extractWith(fallback);
+        } catch (e2) {
+          if (e2 instanceof ModelRateLimitError) throw new ModelRateLimitError(`both models rate limited: ${llm.model}: ${e.message}; ${fallback.model}: ${e2.message}`);
+          throw e2;
         }
       }
       (out as Record<string, unknown>)[section] = result;
-      emit("extract", "done", `${section}: ok`);
+      emit("extract", "done", `${section}: ok${sectionModels[section] !== llm.model ? ` (${sectionModels[section]}, fallback)` : ""}`);
     } catch (e) {
       const reason = e instanceof ModelRateLimitError ? `model rate limit (${e.message})`
         : e instanceof ModelOutputError ? `model output could not be parsed${retried ? " after one retry" : ""} (${e.message.slice(0, 200)})`
@@ -377,6 +399,9 @@ async function runAgentInner(rawQuery: string, deps: RunDeps): Promise<RunOutcom
       emit("extract", "error", `${section}: marked uncertain: ${reason}`);
     }
   }
+
+  // The models that actually filled sections (a fallback may have stepped in).
+  generated.model = [...new Set(Object.values(sectionModels))].join(" + ");
 
   if (failed.length === SECTION_ORDER.length) {
     const reason = `extraction failed: every section failed (${failed.map((f) => `${f.section}: ${f.reason}`).join("; ")})`;

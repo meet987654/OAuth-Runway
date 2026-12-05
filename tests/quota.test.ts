@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { busyMessage, checkQuota, dailyTokensLeft, noteFirecrawl, noteGroq, persistQuota, resetLiveQuota } from "@/lib/agent/quota";
+import { busyMessage, checkQuota, dailyTokensLeft, noteFirecrawl, noteGroq, persistQuota, resetLiveQuota, runModels } from "@/lib/agent/quota";
 import { memoryStore, openStore, type RunTrace } from "@/lib/agent/store";
 import { slotter } from "@/lib/agent/tools";
 import { resultHeadline } from "@/lib/ui/result";
@@ -82,6 +82,16 @@ describe("pre-run quota check", () => {
     await persistQuota(store);
     resetLiveQuota(); // a new process
     expect(await checkQuota(store, { models: [BIG], now: NOW })).not.toBeNull();
+  });
+
+  it("extraction with a fallback: busy only when both models are; free when the first of them is", async () => {
+    const models = runModels({ resolve: { model: SMALL }, extract: { model: BIG }, extractFallback: { model: SMALL } });
+    expect(models).toEqual([SMALL, [BIG, SMALL]]);
+    noteGroq(BIG, h({}), 429, 1_249_000, NOW);
+    expect(await checkQuota(memoryStore(), { models: [[BIG, SMALL]], now: NOW })).toBeNull();
+    noteGroq(SMALL, h({}), 429, 600_000, NOW);
+    expect(await checkQuota(memoryStore(), { models: [[BIG, SMALL]], now: NOW })).toMatchObject({ retry_in_ms: 600_000 });
+    expect(runModels({ resolve: { model: SMALL }, extract: { model: BIG } })).toEqual([SMALL, BIG]);
   });
 
   it("busy headline on the run screen", () => {

@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Guide } from "@/lib/schema";
 import { ResolveSchema, SECTIONS, type Resolution, type SectionName, type SectionOut } from "@/lib/agent/draft";
 import { extractPassages, isOfficial, numberPassages, officialDomains, pickPages, registrableDomain, resolveCites, searchQueries, splitSentences } from "@/lib/agent/discover";
@@ -15,6 +15,8 @@ import { Budget, DEFAULT_BUDGET, PROBE_CLIENT_ID, Toolbox, type Fetcher, type Se
 import { QUOTE_NOT_FOUND, verifyGuide } from "@/lib/agent/verify";
 import { resultHeadline } from "@/lib/ui/result";
 import { computeGrade, gradeRange } from "@/lib/grade";
+import { groqLlm, TokenBucket } from "@/lib/agent/groq";
+import { resetLiveQuota } from "@/lib/agent/quota";
 
 // ---------------------------------------------------------------- fakes
 
@@ -710,6 +712,57 @@ describe("quota-aware runs", () => {
     expect(out.trace.section_models).toEqual({ review_gate: "fake-model", setup: "qwen/qwen3.8-27b", review_details: "fake-model", scopes: "qwen/qwen3.8-27b", limits: "fake-model" });
     expect(out.trace.tokens.by_model["qwen/qwen3.8-27b"]?.calls).toBe(2);
     expect(out.guide!.generated.model).toBe("fake-model + qwen/qwen3.8-27b");
+  });
+});
+
+// ---------------------------------------------------------------- rate-limit fallback
+
+describe("extraction fallback on rate limits", () => {
+  /** The real Groq client against a fetch that always answers 429 with Calendly's daily-limit retry-after. */
+  const limitedGroq = (model: string) => {
+    let requests = 0;
+    const f = (async () => {
+      requests++;
+      return new Response(JSON.stringify({ error: { message: "Rate limit reached on tokens per day (TPD)" } }), { status: 429, headers: { "retry-after": "1249" } });
+    }) as unknown as typeof fetch;
+    return { llm: groqLlm(model, ["gsk", "fake", "key"].join("_"), f, { bucket: new TokenBucket(8_000), sleep: async () => {} }), requests: () => requests };
+  };
+  afterEach(() => resetLiveQuota());
+
+  it("429 with retry-after past the run budget -> the section uses the fallback model, nothing uncertain", async () => {
+    const primary = limitedGroq("openai/gpt-oss-120b");
+    const f = fakeLlm();
+    const fallback: Llm = { model: "openai/gpt-oss-20b", parse: (p) => f.llm.parse(p) };
+    const events: string[] = [];
+    const out = await runAgent("Acme", { models: { resolve: f.llm, extract: primary.llm, extractFallback: fallback }, store: memoryStore(), fetcher: fakeFetcher(basePages).f, onEvent: (e) => events.push(e.detail) });
+    expect(out.guide!.sections_failed).toBeUndefined();
+    expect(Object.values(out.trace.section_models!)).toEqual(Array(5).fill("openai/gpt-oss-20b"));
+    expect(out.guide!.generated.model).toBe("openai/gpt-oss-20b");
+    expect(primary.requests()).toBe(5); // one 429 per section, no waiting 1249 s
+    expect(events.some((d) => /setup: openai\/gpt-oss-120b rate limited .*switching to openai\/gpt-oss-20b/.test(d))).toBe(true);
+  });
+
+  it("both models rate limited -> only then the section is marked uncertain", async () => {
+    const primary = limitedGroq("openai/gpt-oss-120b");
+    const f = fakeLlm({ sections: { scopes: [new ModelRateLimitError("model rate limit: retry-after 1249 s is past the run deadline")] } });
+    const fallback: Llm = { model: "openai/gpt-oss-20b", parse: (p) => f.llm.parse(p) };
+    const out = await runAgent("Acme", { models: { resolve: f.llm, extract: primary.llm, extractFallback: fallback }, store: memoryStore(), fetcher: fakeFetcher(basePages).f });
+    expect(out.guide!.sections_failed).toEqual([{ section: "scopes", reason: expect.stringMatching(/^model rate limit \(both models rate limited: openai\/gpt-oss-120b: .*; openai\/gpt-oss-20b: /) }]);
+  });
+
+  it("no fallback configured: a rate-limited section is uncertain, as before", async () => {
+    const f = fakeLlm({ sections: { scopes: [new ModelRateLimitError("model rate limit: 429 twice")] } });
+    const out = await run(f.llm);
+    expect(out.guide!.sections_failed?.map((x) => x.section)).toEqual(["scopes"]);
+  });
+
+  it("output errors don't switch models (only rate limits do)", async () => {
+    const f = fakeLlm({ sections: { scopes: [new ModelOutputError("bad json"), new ModelOutputError("bad json")] } });
+    let fallbackCalls = 0;
+    const fallback: Llm = { model: "fb", parse: (p) => { fallbackCalls++; return f.llm.parse(p); } };
+    const out = await runAgent("Acme", { models: { resolve: f.llm, extract: f.llm, extractFallback: fallback }, store: memoryStore(), fetcher: fakeFetcher(basePages).f });
+    expect(out.guide!.sections_failed?.map((x) => x.section)).toEqual(["scopes"]);
+    expect(fallbackCalls).toBe(0);
   });
 });
 

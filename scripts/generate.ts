@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { collectEvidence } from "../lib/grade";
 import { getModels } from "../lib/agent/llm";
 import { runAgent } from "../lib/agent/pipeline";
-import { quotaFor } from "../lib/agent/quota";
+import { quotaFor, runModels } from "../lib/agent/quota";
 import { getStore } from "../lib/agent/store";
 import { firecrawlScraper, firecrawlSearcher } from "../lib/agent/tools";
 
@@ -19,14 +19,14 @@ if (!query) throw new Error('usage: pnpm generate "App name" [--no-cache] [--out
 
 const store = await getStore();
 const models = await getModels();
-console.log(`provider: ${models.provider} | resolve: ${models.resolve.model} | extract: ${models.extract.model}${models.extractAlt ? ` + ${models.extractAlt.model} (alternating)` : ""} | budget: ${models.budgetMs / 1000} s | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
+console.log(`provider: ${models.provider} | resolve: ${models.resolve.model} | extract: ${models.extract.model}${models.extractAlt ? ` + ${models.extractAlt.model} (alternating)` : ""}${models.extractFallback ? ` (fallback ${models.extractFallback.model})` : ""} | budget: ${models.budgetMs / 1000} s | search: ${process.env.FIRECRAWL_API_KEY ? "firecrawl" : "none"} | db: ${process.env.DATABASE_URL?.startsWith("postgres") ? "postgres" : "sqlite"}`);
 console.log(`query: ${JSON.stringify(query)}\n`);
 const out = await runAgent(query, {
   models, store, budget: { ms: models.budgetMs },
   searcher: firecrawlSearcher(process.env.FIRECRAWL_API_KEY),
   scraper: firecrawlScraper(process.env.FIRECRAWL_API_KEY),
   useCache: !args.includes("--no-cache"),
-  quota: quotaFor(store, [models.resolve.model, models.extract.model, ...(models.extractAlt ? [models.extractAlt.model] : [])], process.env.FIRECRAWL_API_KEY, models.provider === "groq"),
+  quota: quotaFor(store, runModels(models), process.env.FIRECRAWL_API_KEY, models.provider === "groq"),
   onEvent: (e) => console.log(`[${(e.ms ?? 0).toString().padStart(6)} ms] ${e.step.padEnd(8)} ${e.status.padEnd(5)} ${e.detail}`),
 });
 

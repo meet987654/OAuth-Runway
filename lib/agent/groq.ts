@@ -21,8 +21,14 @@ import { redactIds } from "./redact";
 export const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 export const GROQ_RESOLVE_MODEL = "openai/gpt-oss-20b";
 export const GROQ_EXTRACT_MODEL = "openai/gpt-oss-120b";
-/** Alternates extraction sections with GROQ_EXTRACT_MODEL: its own free-tier quota (30 RPM, 1K RPD, 8K TPM, 200K TPD). */
-export const GROQ_EXTRACT_ALT_MODEL = "qwen/qwen3.8-27b";
+/** Extraction fallback when the primary model is rate limited (429 with a retry-after past the run budget). */
+export const GROQ_EXTRACT_FALLBACK_MODEL = "openai/gpt-oss-20b";
+/**
+ * Opt-in only (GROQ_EXTRACT_ALT_MODEL=qwen/qwen3.8-27b): alternate sections with a second model. Not the default:
+ * qwen's free tier allows 1,000 output tokens per minute while the scopes section asks for ~1,200, and it returned
+ * malformed JSON (failed_generation) in live runs on 2026-12-05.
+ */
+export const QWEN_MODEL = "qwen/qwen3.8-27b";
 /** Models listed under strict mode (constrained decoding) at https://console.groq.com/docs/structured-outputs. */
 const STRICT_MODELS = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]);
 /** Free tier, per model (console.groq.com/docs/rate-limits): gpt-oss-20b and -120b are 8K TPM. */
