@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 /** GET /api/guides/{slug}.json: the guide for agents, plus the computed result (grade, range or not graded). */
 export async function GET(req: Request, ctx: { params: Promise<{ slug: string }> }) {
   const slug = (await ctx.params).slug.replace(/\.json$/, "");
-  // ?generated=1: the latest agent run for this slug, even when the library has a hand-checked guide.
+  // ?generated=1: the latest agent run for this slug, even when the library has a guide for it.
   const sp = new URL(req.url).searchParams;
   const found = await findGuide(slug, { generatedOnly: sp.get("generated") === "1", ...(Number(sp.get("v")) > 0 ? { version: Number(sp.get("v")) } : {}) });
   if (!found) return Response.json({ error: "guide not found" }, { status: 404 });

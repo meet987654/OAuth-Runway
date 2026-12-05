@@ -138,7 +138,7 @@ function Result({ final, resolveNote, query }: { final: FinalEvent; resolveNote:
         <ul className="mt-3 list-disc space-y-1 pl-5 text-body text-label marker:text-label-3">
           <li>Check the spelling, or use the product&apos;s full name.</li>
           <li>Try its website instead, e.g. <code className="rounded-[4px] bg-fill px-1 font-mono">pipedrive.com</code>.</li>
-          <li>Or browse the <Link href="/" className="text-link hover:underline">hand-checked library</Link>.</li>
+          <li>Or browse the <Link href="/" className="text-link hover:underline">library</Link> (AI-assisted check).</li>
         </ul>
       </Card>
     );

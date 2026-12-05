@@ -14,7 +14,7 @@ OAuth Runway takes an app name and returns a guide to getting a working OAuth in
 - The agent never submits forms, never logs in and never creates accounts. Probes only use GETs with a dummy client id.
 - Free-tier models only (Groq). Wait times that no official page states stay `null`. Quotes are never edited to make them pass.
 - Commits use the exact messages the user gives, authored by "Meet", with no co-author lines. Push after each commit.
-- Generated guides from live runs go to the scratchpad and are not committed. Only `data/guides/*.json`, the hand-checked library, is committed.
+- Generated guides from live runs go to the scratchpad and are not committed. Only `data/guides/*.json`, the library (AI-assisted check), is committed.
 - If a run fails or goes over budget, show the raw error. Don't retry silently.
 
 ## Architecture
@@ -54,7 +54,7 @@ OAuth Runway takes an app name and returns a guide to getting a working OAuth in
   - `{error, not_found?}`
 
   The route has a per-IP rate limit (`ratelimit.ts`) and `maxDuration` 300.
-- `data/guides/*.json`: six hand-checked library guides (GitHub, Gmail, LinkedIn, Outlook, Notion, Slack).
+- `data/guides/*.json`: six library guides, AI-assisted check (GitHub, Gmail, LinkedIn, Outlook, Notion, Slack).
 - `scripts/`:
   - `generate.ts`: live run from the CLI.
   - `check-quotes.ts`: re-verifies the quotes in the library guides.

@@ -23,7 +23,7 @@ export default async function Home() {
       </header>
 
       <div className="mt-14 space-y-10">
-        <Group id="library" title="Library" caption="Hand-checked guides">
+        <Group id="library" title="Library" caption="Library guides, AI-assisted check">
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {library.map((g) => {
               const s = guideState(g);

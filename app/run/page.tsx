@@ -9,7 +9,7 @@ const norm = (s: string) => s.toLowerCase().replace(/^https?:\/\//, "").replace(
 export default async function RunPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const q = ((await searchParams).q ?? "").trim().slice(0, 80);
   if (q.length < 2) redirect("/");
-  // A library app opens its hand-checked guide instead of running the agent.
+  // A library app opens its library guide instead of running the agent.
   const lib = (await libraryGuides()).find((g) => [g.slug, g.app_name, g.app_name.replace(/\s*\(.*\)$/, ""), g.homepage].some((x) => norm(x) === norm(q) || norm(x).startsWith(norm(q) + "com")));
   if (lib) redirect(`/guides/${lib.slug}`);
   return (

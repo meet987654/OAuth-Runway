@@ -1,6 +1,6 @@
 /**
- * Server-only guide lookup: the hand-checked library (data/guides/*.json) first, then generated guides in the store.
- * A library slug always wins, so a live run on "Gmail" never replaces the hand-checked Gmail guide.
+ * Server-only guide lookup: the library (data/guides/*.json) first, then generated guides in the store.
+ * A library slug always wins, so a live run on "Gmail" never replaces the library Gmail guide.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ export async function libraryGuides(): Promise<Guide[]> {
 
 export type Found = { guide: Guide; source: "library" | "generated"; saved_at?: number; version?: number; versions?: VersionInfo[] };
 
-/** generatedOnly: skip the library (re-check compares the hand-checked guide with a fresh agent run under the same slug). */
+/** generatedOnly: skip the library (re-check compares the library guide with a fresh agent run under the same slug). */
 /** version: a specific generated version (also for a slug the library covers: re-check results). */
 export async function findGuide(slug: string, opts: { generatedOnly?: boolean; version?: number } = {}): Promise<Found | null> {
   if (!/^[a-z0-9-]+$/.test(slug)) return null;
