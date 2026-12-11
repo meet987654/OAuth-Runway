@@ -203,58 +203,61 @@
   }
 }
 
-/* Mono eyebrow label: small caps-like section markers ("01 / Library"). */
-.eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sys-label-2);
-}
+/* Components live in a layer so utilities (text-accent, h-16, …) can override them. */
+@layer components {
+  /* Mono eyebrow label: small caps-like section markers ("01 / Library"). */
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 14px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sys-label-2);
+  }
 
-/* Faint engineering grid behind hero areas; fades out at the edges. */
-.bg-grid {
-  background-image:
-    linear-gradient(to right, var(--sys-separator) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--sys-separator) 1px, transparent 1px);
-  background-size: 32px 32px;
-  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
-}
+  /* Faint engineering grid behind hero areas; fades out at the edges. */
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, var(--sys-separator) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--sys-separator) 1px, transparent 1px);
+    background-size: 32px 32px;
+    -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
+  }
 
-/* Dither art canvases: drawn at low resolution, scaled up with hard pixel edges. */
-.dither {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-}
+  /* Dither art canvases: drawn at low resolution, scaled up with hard pixel edges. */
+  .dither {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
 
-/* Corner ticks on framed art panels (a plotted-figure look). */
-.ticks {
-  position: relative;
-}
-.ticks::before,
-.ticks::after {
-  content: "";
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  pointer-events: none;
-  border-color: var(--sys-label-3);
-  border-style: solid;
-}
-.ticks::before {
-  top: -1px;
-  left: -1px;
-  border-width: 1px 0 0 1px;
-}
-.ticks::after {
-  bottom: -1px;
-  right: -1px;
-  border-width: 0 1px 1px 0;
+  /* Corner ticks on framed art panels (a plotted-figure look). */
+  .ticks {
+    position: relative;
+  }
+  .ticks::before,
+  .ticks::after {
+    content: "";
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    pointer-events: none;
+    border-color: var(--sys-label-3);
+    border-style: solid;
+  }
+  .ticks::before {
+    top: -1px;
+    left: -1px;
+    border-width: 1px 0 0 1px;
+  }
+  .ticks::after {
+    bottom: -1px;
+    right: -1px;
+    border-width: 0 1px 1px 0;
+  }
 }
 
 /* Translucent chrome, with a solid fallback where backdrop-filter isn't supported. */
