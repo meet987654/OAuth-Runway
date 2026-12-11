@@ -13,7 +13,7 @@ export default async function RunPage({ searchParams }: { searchParams: Promise<
   const lib = (await libraryGuides()).find((g) => [g.slug, g.app_name, g.app_name.replace(/\s*\(.*\)$/, ""), g.homepage].some((x) => norm(x) === norm(q) || norm(x).startsWith(norm(q) + "com")));
   if (lib) redirect(`/guides/${lib.slug}`);
   return (
-    <main id="main" className="mx-auto max-w-[680px] px-4 pb-20 pt-8 sm:px-8 sm:pt-12">
+    <main id="main" className="mx-auto max-w-[720px] px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <LiveRun query={q} />
     </main>
   );

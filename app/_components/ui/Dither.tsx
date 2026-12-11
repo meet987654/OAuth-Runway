@@ -64,7 +64,7 @@ const orb: Field = (u, v, t, aspect) => {
     return clamp(0.06 + lambert * 0.9 + Math.pow(1 - nz, 4) * 0.25);
   }
   const ring = Math.abs(Math.hypot(x, y * 3.2) - 0.48);
-  return ring < 0.006 ? 0.7 : clamp(0.12 - Math.sqrt(d2) * 0.18);
+  return ring < 0.006 ? 0.7 : clamp(0.05 - Math.sqrt(d2) * 0.06);
 };
 
 /** Soft seeded interference bands: the per-app header art. */

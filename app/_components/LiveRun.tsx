@@ -7,7 +7,7 @@ import type { FinalEvent } from "@/lib/ui/result";
 import { resultHeadline } from "@/lib/ui/result";
 import { streamRun } from "@/lib/ui/sse";
 import { applyEvent, closeOut, initialItems, seconds, type Item } from "@/lib/ui/steps";
-import { Banner, ButtonLink, Card, GradeBadge, ICON } from "./ui";
+import { Banner, ButtonLink, Card, Dither, GradeBadge, ICON } from "./ui";
 
 const STATUS: Record<Item["status"], { icon: ReactNode; text: string }> = {
   pending: { icon: <Circle {...ICON} className="text-label-3" />, text: "Waiting" },
@@ -55,11 +55,19 @@ export function LiveRun({ query }: { query: string }) {
   const total = ((now - t0.current) / 1000).toFixed(0);
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <h1 className="min-w-0 text-h1 font-semibold text-label [overflow-wrap:anywhere]">“{query}”</h1>
-        <span className="shrink-0 font-mono text-caption tabular-nums text-label-2" aria-live="off">{final ? `finished in ${total} s` : `${total} s`}</span>
+      {/* Wave art moves while the agent works and settles when it finishes. */}
+      <div className="ticks mb-6 p-1.5">
+        <div className="relative h-28 overflow-hidden rounded-[14px] border border-hairline bg-card shadow-card">
+          <Dither variant="wave" animate={!final} cell={3} tone={final ? "quiet" : "accent"} className="absolute inset-0" />
+          <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3 py-2.5">
+            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{final ? "Run complete" : "Agent running"}</span>
+            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 tabular-nums backdrop-blur" aria-live="off">{final ? `finished in ${total} s` : `t+${total} s`}</span>
+          </div>
+        </div>
       </div>
-      <p className="mt-1.5 text-body text-label-2">
+      <div className="eyebrow">Live lookup</div>
+      <h1 className="mt-2 min-w-0 text-h1 font-semibold text-label [overflow-wrap:anywhere]">“{query}”</h1>
+      <p className="mt-2 text-body text-label-2">
         The agent reads only official pages, probes OAuth endpoints with a dummy client, and never logs in or submits anything.
       </p>
 
