@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 /** A number with a small grey label above and an optional caption below. */
 export function StatTile({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-[10px] border border-hairline bg-card px-3 py-3 shadow-card sm:px-4">
-      <div className="text-caption text-label-2">{label}</div>
-      <div className="mt-1 text-h2 font-semibold tabular-nums text-label [overflow-wrap:anywhere]">{value}</div>
+    <div className="min-w-0 rounded-[12px] border border-hairline bg-card px-3.5 py-3.5 shadow-card sm:px-4">
+      <div className="eyebrow">{label}</div>
+      <div className="mt-2 text-h2 font-semibold tabular-nums text-label [overflow-wrap:anywhere]">{value}</div>
       {sub && <div className="mt-0.5 text-caption text-label-2">{sub}</div>}
     </div>
   );

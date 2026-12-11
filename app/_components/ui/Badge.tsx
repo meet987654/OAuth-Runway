@@ -16,7 +16,7 @@ export const TONE: Record<Tone, string> = {
 /** Pill-shaped badge, 11px. */
 export function Badge({ children, tone = "neutral", className = "" }: { children: ReactNode; tone?: Tone; className?: string }) {
   return (
-    <span className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-caption font-medium ${TONE[tone]} ${className}`}>
+    <span className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11.5px] font-medium ${TONE[tone]} ${className}`}>
       {children}
     </span>
   );
@@ -28,9 +28,9 @@ export const TIER_TONE = { basic: "neutral", sensitive: "amber", restricted: "re
 const GRADE_TONE: Record<string, Tone> = { A: "green", B: "teal", C: "amber", D: "orange", E: "red" };
 
 const SIZE = {
-  sm: "h-6 min-w-6 rounded-[6px] px-1 text-caption",
-  md: "h-9 min-w-9 rounded-[8px] px-1.5 text-h3",
-  lg: "h-16 min-w-16 rounded-[12px] px-2.5 text-h1",
+  sm: "h-6 min-w-6 rounded-[6px] px-1 font-mono text-caption",
+  md: "h-10 min-w-10 rounded-[10px] px-1.5 font-mono text-h3",
+  lg: "h-[72px] min-w-[72px] rounded-[16px] px-3 font-mono text-[34px] tracking-[-0.04em]",
 } as const;
 
 /**

@@ -9,3 +9,5 @@ export { StatGrid, StatTile } from "./StatTile";
 export { Table, numericColumns } from "./Table";
 export { Toggle } from "./Toggle";
 export { SearchField, Toolbar } from "./Toolbar";
+export { Footer } from "./Footer";
+export { LogoMark } from "./Logo";

@@ -1,9 +1,10 @@
 "use client";
-/** Translucent window toolbar: app name, search (GET /run, works without JS) and Library / Report / Ops. */
-import { Activity, ClipboardCheck, LayoutGrid, PlaneTakeoff, Search } from "lucide-react";
+/** Sticky top bar: the mark, search (GET /run, works without JS) and Library / Report / Ops. */
+import { Activity, ArrowRight, ClipboardCheck, LayoutGrid, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ICON } from "./Button";
+import { LogoMark } from "./Logo";
 
 const NAV = [
   { href: "/", label: "Library", icon: LayoutGrid, match: (p: string) => p === "/" || p.startsWith("/guides") },
@@ -14,8 +15,8 @@ const NAV = [
 export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { size?: "sm" | "lg"; autoFocus?: boolean; defaultValue?: string }) {
   const lg = size === "lg";
   return (
-    <form action="/run" method="get" role="search" className="relative w-full">
-      <Search size={lg ? 18 : 16} strokeWidth={1.5} aria-hidden className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-label-2 ${lg ? "left-3.5" : "left-2.5"}`} />
+    <form action="/run" method="get" role="search" className={`group relative w-full ${lg ? "rounded-[14px] bg-card p-1.5 shadow-window ring-1 ring-hairline transition duration-150 ease-out focus-within:ring-2 focus-within:ring-accent" : ""}`}>
+      <Search size={lg ? 18 : 15} strokeWidth={1.5} aria-hidden className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-label-2 ${lg ? "left-5" : "left-2.5"}`} />
       <input
         name="q"
         type="search"
@@ -28,13 +29,15 @@ export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { 
         defaultValue={defaultValue}
         aria-label="Look up an app by name or website"
         placeholder={lg ? "Slack, Gmail, notion.so…" : "Look up an app"}
-        className={`w-full rounded-[8px] border border-hairline text-label outline-none transition duration-150 ease-out placeholder:text-label-2 focus-visible:border-accent focus-visible:outline-[3px] focus-visible:outline-offset-0 ${
-          lg ? "h-12 bg-card pl-11 pr-24 text-h3 shadow-control" : "h-7 bg-fill pl-8 pr-2.5 text-body focus-visible:bg-card"
+        className={`w-full text-label outline-none transition duration-150 ease-out placeholder:text-label-3 ${
+          lg
+            ? "h-12 rounded-[10px] bg-transparent pl-11 pr-32 text-h3 focus-visible:outline-none"
+            : "h-8 rounded-[8px] border border-hairline bg-fill pl-8 pr-2.5 text-body focus-visible:border-accent focus-visible:bg-card focus-visible:outline-[3px] focus-visible:outline-offset-0"
         }`}
       />
       {lg && (
-        <button type="submit" className="absolute right-1.5 top-1/2 inline-flex h-9 -translate-y-1/2 items-center rounded-[6px] bg-accent-strong px-3.5 text-body font-medium text-white shadow-control transition duration-150 ease-out hover:brightness-110">
-          Look up
+        <button type="submit" className="absolute right-3 top-1/2 inline-flex h-10 -translate-y-1/2 items-center gap-1.5 rounded-[9px] bg-ink px-4 text-body font-medium text-on-ink transition duration-150 ease-out hover:opacity-90">
+          Look up <ArrowRight size={15} strokeWidth={1.75} aria-hidden className="transition-transform duration-150 ease-out group-focus-within:translate-x-0.5" />
         </button>
       )}
     </form>
@@ -46,15 +49,14 @@ export function Toolbar() {
   const showSearch = path !== "/";
   return (
     <header className="glass-toolbar sticky top-0 z-30 border-b border-hairline">
-      <div className="flex h-[52px] items-center gap-3 px-3 sm:px-4">
-        <Link href="/" className="flex shrink-0 items-center gap-2 rounded-[6px] pr-1 text-body font-semibold text-label">
-          <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[6px] bg-accent text-white">
-            <PlaneTakeoff size={14} strokeWidth={1.75} aria-hidden />
-          </span>
-          OAuth Runway
+      <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-4 px-4 sm:px-8">
+        <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-[6px] pr-1 text-h3 font-semibold tracking-[-0.02em] text-label">
+          <LogoMark />
+          <span>OAuth Runway</span>
+          <span className="hidden rounded-full border border-hairline px-1.5 font-mono text-[10px] font-medium uppercase leading-[16px] tracking-[0.06em] text-label-2 md:inline">beta</span>
         </Link>
         <div className="hidden flex-1 justify-center sm:flex">
-          {showSearch && <div className="w-full max-w-[320px]"><SearchField /></div>}
+          {showSearch && <div className="w-full max-w-[340px]"><SearchField /></div>}
         </div>
         <nav aria-label="Main" className="ml-auto flex items-center gap-0.5 sm:ml-0">
           {NAV.map((n) => {
@@ -66,16 +68,17 @@ export function Toolbar() {
                 href={n.href}
                 aria-current={on ? "page" : undefined}
                 aria-label={n.label}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-body font-medium transition duration-150 ease-out ${on ? "bg-fill-2 text-label" : "text-label-2 hover:bg-fill hover:text-label"}`}
+                className={`relative inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-body font-medium transition duration-150 ease-out ${on ? "text-label" : "text-label-2 hover:bg-fill hover:text-label"}`}
               >
-                <Icon {...ICON} />
+                <Icon {...ICON} className="min-[480px]:hidden" />
                 <span className="hidden min-[480px]:inline">{n.label}</span>
+                {on && <span aria-hidden className="absolute inset-x-2.5 -bottom-[13px] h-[2px] rounded-full bg-accent" />}
               </Link>
             );
           })}
         </nav>
       </div>
-      {showSearch && <div className="px-3 pb-2.5 sm:hidden"><SearchField /></div>}
+      {showSearch && <div className="px-4 pb-2.5 sm:hidden"><SearchField /></div>}
     </header>
   );
 }

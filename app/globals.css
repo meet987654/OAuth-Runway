@@ -1,46 +1,49 @@
 @import "tailwindcss";
 
 /*
- * OAuth Runway design tokens. macOS-like: neutral greys, one accent (system blue), status colours only where
+ * OAuth Runway design tokens. Warm paper and ink, one signal colour (runway orange), status colours only where
  * they carry meaning (green = Tested, blue = Sourced, amber = Uncertain, red = failed/busy).
  * Raw values live in --sys-*; light and dark both come from prefers-color-scheme.
- * Text colours are chosen for WCAG AA (4.5:1) on their own backgrounds: the pure system blue (#007AFF / #0A84FF)
- * is used for fills, rings and switches; links and blue buttons use slightly deeper shades of it.
+ * Text colours are chosen for WCAG AA (4.5:1) on their own backgrounds: the bright signal orange is used for
+ * fills, rings and art; links use a deeper shade of it.
  */
 :root {
   color-scheme: light dark;
 
-  --sys-backdrop: #e4e4e8;
-  --sys-window: #f5f5f7;
-  --sys-card: #ffffff;
-  --sys-card-hover: #fafafc;
-  --sys-fill: rgb(0 0 0 / 0.045);
-  --sys-fill-2: rgb(0 0 0 / 0.08);
-  --sys-hairline: rgb(0 0 0 / 0.08);
-  --sys-separator: rgb(0 0 0 / 0.07);
-  --sys-label: #1d1d1f;
-  --sys-label-2: #5e5e63;
-  --sys-label-3: #8a8a8f;
-  --sys-switch-off: #c7c7cc;
+  --sys-backdrop: #efede8;
+  --sys-window: #f6f5f1;
+  --sys-card: #fdfcfa;
+  --sys-card-hover: #ffffff;
+  --sys-fill: rgb(28 25 20 / 0.045);
+  --sys-fill-2: rgb(28 25 20 / 0.08);
+  --sys-hairline: rgb(28 25 20 / 0.11);
+  --sys-separator: rgb(28 25 20 / 0.075);
+  --sys-label: #15130f;
+  --sys-label-2: #5c5850;
+  --sys-label-3: #8d887e;
+  --sys-switch-off: #cfcbc2;
 
-  --sys-accent: #007aff;
-  --sys-accent-strong: #0066cc;
-  --sys-link: #0066cc;
-  --sys-ring: rgb(0 122 255 / 0.4);
+  --sys-accent: #ff5a1f;
+  --sys-accent-strong: #c43c00;
+  --sys-link: #b83800;
+  --sys-ring: rgb(255 90 31 / 0.38);
+  --sys-ink: #15130f;
+  --sys-on-ink: #f6f5f1;
+  --sys-art: #15130f;
 
-  --sys-toolbar: rgb(246 246 248 / 0.72);
-  --sys-toolbar-solid: #f3f3f5;
-  --sys-sidebar: rgb(238 238 241 / 0.62);
-  --sys-sidebar-solid: #ececef;
+  --sys-toolbar: rgb(246 245 241 / 0.78);
+  --sys-toolbar-solid: #f3f2ee;
+  --sys-sidebar: rgb(246 245 241 / 0.6);
+  --sys-sidebar-solid: #f1f0ec;
 
   --sys-green: #15702f;
   --sys-green-bg: rgb(52 199 89 / 0.14);
   --sys-blue: #0058b8;
   --sys-blue-bg: rgb(0 122 255 / 0.1);
   --sys-amber: #8a5300;
-  --sys-amber-bg: rgb(255 159 10 / 0.12);
+  --sys-amber-bg: rgb(255 159 10 / 0.14);
   --sys-red: #c4271c;
-  --sys-red-bg: rgb(255 59 48 / 0.08);
+  --sys-red-bg: rgb(255 59 48 / 0.09);
   --sys-teal: #0b6e78;
   --sys-teal-bg: rgb(48 176 199 / 0.15);
   --sys-orange: #a64200;
@@ -48,36 +51,39 @@
   --sys-purple: #7b3fb5;
   --sys-purple-bg: rgb(175 82 222 / 0.12);
 
-  --sys-shadow-window: 0 0 0 0.5px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06), 0 28px 64px rgb(0 0 0 / 0.08);
-  --sys-shadow-card: 0 0.5px 1px rgb(0 0 0 / 0.05);
-  --sys-shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.04);
-  --sys-shadow-pop: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.08), 0 16px 40px rgb(0 0 0 / 0.12);
+  --sys-shadow-window: 0 0 0 1px rgb(28 25 20 / 0.06), 0 24px 64px -24px rgb(28 25 20 / 0.18);
+  --sys-shadow-card: 0 1px 0 rgb(28 25 20 / 0.03);
+  --sys-shadow-control: 0 1px 1px rgb(28 25 20 / 0.08), 0 0 0 1px rgb(28 25 20 / 0.04);
+  --sys-shadow-pop: 0 0 0 1px rgb(28 25 20 / 0.08), 0 8px 20px rgb(28 25 20 / 0.08), 0 24px 48px -12px rgb(28 25 20 / 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --sys-backdrop: #111112;
-    --sys-window: #1e1e1e;
-    --sys-card: #2a2a2a;
-    --sys-card-hover: #303030;
-    --sys-fill: rgb(255 255 255 / 0.06);
-    --sys-fill-2: rgb(255 255 255 / 0.1);
-    --sys-hairline: rgb(255 255 255 / 0.08);
-    --sys-separator: rgb(255 255 255 / 0.07);
-    --sys-label: #f2f2f7;
-    --sys-label-2: #a8a8ad;
-    --sys-label-3: #7c7c81;
-    --sys-switch-off: #4a4a4e;
+    --sys-backdrop: #080807;
+    --sys-window: #0c0b0a;
+    --sys-card: #141311;
+    --sys-card-hover: #1a1916;
+    --sys-fill: rgb(255 250 240 / 0.05);
+    --sys-fill-2: rgb(255 250 240 / 0.09);
+    --sys-hairline: rgb(255 250 240 / 0.09);
+    --sys-separator: rgb(255 250 240 / 0.065);
+    --sys-label: #f3f1ec;
+    --sys-label-2: #a6a198;
+    --sys-label-3: #6f6a62;
+    --sys-switch-off: #3d3a35;
 
-    --sys-accent: #0a84ff;
-    --sys-accent-strong: #0071e3;
-    --sys-link: #4ca2ff;
-    --sys-ring: rgb(10 132 255 / 0.4);
+    --sys-accent: #ff6a2b;
+    --sys-accent-strong: #c43c00;
+    --sys-link: #ff8f5e;
+    --sys-ring: rgb(255 106 43 / 0.42);
+    --sys-ink: #f3f1ec;
+    --sys-on-ink: #0c0b0a;
+    --sys-art: #f3f1ec;
 
-    --sys-toolbar: rgb(42 42 42 / 0.72);
-    --sys-toolbar-solid: #262626;
-    --sys-sidebar: rgb(34 34 34 / 0.62);
-    --sys-sidebar-solid: #232323;
+    --sys-toolbar: rgb(12 11 10 / 0.72);
+    --sys-toolbar-solid: #100f0d;
+    --sys-sidebar: rgb(12 11 10 / 0.6);
+    --sys-sidebar-solid: #0f0e0c;
 
     --sys-green: #32d74b;
     --sys-green-bg: rgb(50 215 75 / 0.14);
@@ -94,10 +100,10 @@
     --sys-purple: #cf99ff;
     --sys-purple-bg: rgb(191 90 242 / 0.17);
 
-    --sys-shadow-window: 0 0 0 0.5px rgb(0 0 0 / 0.7), 0 8px 24px rgb(0 0 0 / 0.35), 0 28px 64px rgb(0 0 0 / 0.45);
-    --sys-shadow-card: 0 0.5px 1px rgb(0 0 0 / 0.3);
-    --sys-shadow-control: 0 0.5px 1px rgb(0 0 0 / 0.4), 0 0 0 0.5px rgb(255 255 255 / 0.06);
-    --sys-shadow-pop: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 4px 12px rgb(0 0 0 / 0.3), 0 16px 40px rgb(0 0 0 / 0.45);
+    --sys-shadow-window: 0 0 0 1px rgb(255 250 240 / 0.06), 0 24px 64px -24px rgb(0 0 0 / 0.6);
+    --sys-shadow-card: 0 1px 0 rgb(0 0 0 / 0.3);
+    --sys-shadow-control: 0 1px 1px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 250 240 / 0.06);
+    --sys-shadow-pop: 0 0 0 1px rgb(255 250 240 / 0.1), 0 8px 20px rgb(0 0 0 / 0.35), 0 24px 48px -12px rgb(0 0 0 / 0.6);
   }
 }
 
@@ -120,6 +126,9 @@
   --color-accent: var(--sys-accent);
   --color-accent-strong: var(--sys-accent-strong);
   --color-link: var(--sys-link);
+  --color-ink: var(--sys-ink);
+  --color-on-ink: var(--sys-on-ink);
+  --color-art: var(--sys-art);
   --color-green: var(--sys-green);
   --color-green-bg: var(--sys-green-bg);
   --color-blue: var(--sys-blue);
@@ -135,22 +144,29 @@
   --color-purple: var(--sys-purple);
   --color-purple-bg: var(--sys-purple-bg);
 
-  --font-sans: -apple-system, BlinkMacSystemFont, var(--font-inter), "Inter", "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: var(--font-geist), "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
 
-  /* Type scale: 11 caption, 13 body (macOS default), 15 / 20 / 28 headings. Weights 400/500/600 only. */
-  --text-caption: 11px;
-  --text-caption--line-height: 14px;
-  --text-body: 13px;
-  --text-body--line-height: 18px;
-  --text-h3: 15px;
-  --text-h3--line-height: 20px;
-  --text-h2: 20px;
-  --text-h2--line-height: 25px;
-  --text-h2--letter-spacing: -0.01em;
-  --text-h1: 28px;
-  --text-h1--line-height: 34px;
-  --text-h1--letter-spacing: -0.02em;
+  /* Type scale: 11 caption, 14 body, 16 / 22 / 34 headings, display for the landing hero. Weights 400/500/600 only. */
+  --text-micro: 10.5px;
+  --text-micro--line-height: 14px;
+  --text-micro--letter-spacing: 0.08em;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-h3: 16px;
+  --text-h3--line-height: 22px;
+  --text-h3--letter-spacing: -0.011em;
+  --text-h2: 22px;
+  --text-h2--line-height: 28px;
+  --text-h2--letter-spacing: -0.022em;
+  --text-h1: 34px;
+  --text-h1--line-height: 38px;
+  --text-h1--letter-spacing: -0.035em;
+  --text-display: clamp(40px, 6.2vw, 68px);
+  --text-display--line-height: 0.98;
+  --text-display--letter-spacing: -0.045em;
 
   --shadow-window: var(--sys-shadow-window);
   --shadow-card: var(--sys-shadow-card);
@@ -165,8 +181,9 @@
   }
   body {
     font-family: var(--font-sans);
-    font-size: 13px;
-    line-height: 18px;
+    font-size: 14px;
+    line-height: 20px;
+    font-feature-settings: "ss01", "cv11";
     color: var(--sys-label);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -179,11 +196,65 @@
     outline-offset: 1px;
   }
   ::selection {
-    background: rgb(0 122 255 / 0.22);
+    background: rgb(255 90 31 / 0.24);
   }
   a {
     text-underline-offset: 2px;
   }
+}
+
+/* Mono eyebrow label: small caps-like section markers ("01 / Library"). */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sys-label-2);
+}
+
+/* Faint engineering grid behind hero areas; fades out at the edges. */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, var(--sys-separator) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sys-separator) 1px, transparent 1px);
+  background-size: 32px 32px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 40%, transparent 100%);
+}
+
+/* Dither art canvases: drawn at low resolution, scaled up with hard pixel edges. */
+.dither {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Corner ticks on framed art panels (a plotted-figure look). */
+.ticks {
+  position: relative;
+}
+.ticks::before,
+.ticks::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  border-color: var(--sys-label-3);
+  border-style: solid;
+}
+.ticks::before {
+  top: -1px;
+  left: -1px;
+  border-width: 1px 0 0 1px;
+}
+.ticks::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 1px 1px 0;
 }
 
 /* Translucent chrome, with a solid fallback where backdrop-filter isn't supported. */

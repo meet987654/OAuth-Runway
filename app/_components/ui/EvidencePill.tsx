@@ -115,7 +115,7 @@ export function EvidencePill({ e }: { e: Evidence }) {
         aria-label={`${label} evidence`}
         data-open={open ? "true" : "false"}
         style={pos}
-        className="ev-pop absolute left-0 top-full z-50 mt-1.5 block w-80 max-w-[calc(100vw-24px)] rounded-[10px] border border-hairline bg-card p-3 text-left text-body font-normal leading-[18px] text-label shadow-pop"
+        className="ev-pop absolute left-0 top-full z-50 mt-1.5 block w-80 max-w-[calc(100vw-24px)] rounded-[12px] border border-hairline bg-card p-3.5 text-left text-body font-normal leading-[18px] text-label shadow-pop"
       >
         {d.quote && <span className="block border-l-2 border-accent pl-2.5 text-label">“{d.quote}”</span>}
         {d.source && (

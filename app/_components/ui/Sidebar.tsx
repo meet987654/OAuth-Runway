@@ -5,7 +5,7 @@ import { GradeBadge } from "./Badge";
 export type SidebarApp = { slug: string; name: string; grade?: string; range?: { min: string; max: string } };
 
 function Heading({ children }: { children: string }) {
-  return <h2 className="px-2 pb-1 text-caption font-semibold uppercase tracking-[0.04em] text-label-2">{children}</h2>;
+  return <h2 className="eyebrow px-2 pb-1.5">{children}</h2>;
 }
 
 function AppItem({ a, current }: { a: SidebarApp; current: boolean }) {
@@ -25,7 +25,7 @@ function AppItem({ a, current }: { a: SidebarApp; current: boolean }) {
 
 export function Sidebar({ library, generated, current, sections }: { library: SidebarApp[]; generated: SidebarApp[]; current: string; sections: { id: string; title: string }[] }) {
   return (
-    <aside aria-label="Guides" className="glass-sidebar sticky top-[52px] hidden max-h-[calc(100vh-52px)] w-[224px] shrink-0 self-start overflow-y-auto border-r border-hairline px-2.5 pb-6 pt-3 min-[900px]:block">
+    <aside aria-label="Guides" className="glass-sidebar sticky top-14 hidden max-h-[calc(100vh-56px)] w-[232px] shrink-0 self-start overflow-y-auto border-r border-hairline px-2.5 pb-6 pt-3 min-[900px]:block">
       <nav aria-label="Library">
         <Heading>Library</Heading>
         <ul className="space-y-px">{library.map((a) => <AppItem key={a.slug} a={a} current={a.slug === current} />)}</ul>
@@ -41,7 +41,7 @@ export function Sidebar({ library, generated, current, sections }: { library: Si
         <ul className="space-y-px">
           {sections.map((s) => (
             <li key={s.id}>
-              <a href={`#${s.id}`} className="flex h-7 items-center rounded-[6px] px-2 text-body text-label-2 transition duration-150 ease-out hover:bg-fill hover:text-label">{s.title}</a>
+              <a href={`#${s.id}`} className="flex h-7 items-center rounded-[6px] px-2 text-[13px] text-label-2 transition duration-150 ease-out hover:bg-fill hover:text-label">{s.title}</a>
             </li>
           ))}
         </ul>

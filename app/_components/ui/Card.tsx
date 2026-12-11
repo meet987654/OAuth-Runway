@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-/** A grouped surface (System Settings style): white/#2A2A2A card, hairline border, 10px radius. */
+/** A grouped surface: paper card, hairline border, 12px radius. */
 export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
   return (
-    <div id={id} className={`rounded-[10px] border border-hairline bg-card shadow-card ${className}`}>
+    <div id={id} className={`rounded-[12px] border border-hairline bg-card shadow-card ${className}`}>
       {children}
     </div>
   );
@@ -28,12 +28,13 @@ export function FieldRow({ label, children }: { label: ReactNode; children: Reac
   );
 }
 
-/** A section: 15px heading (with an optional caption and actions), then its card. */
-export function Group({ id, title, caption, aside, children }: { id?: string; title: string; caption?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+/** A section: optional mono index ("02"), heading (with an optional caption and actions), then its card. */
+export function Group({ id, title, caption, aside, index, children }: { id?: string; title: string; caption?: ReactNode; aside?: ReactNode; index?: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className="scroll-mt-20">
-      <div className="mb-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+    <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className="scroll-mt-24">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-0.5">
         <div className="min-w-0">
+          {index && <div aria-hidden className="eyebrow mb-1.5">{index}</div>}
           <h2 id={id ? `${id}-title` : undefined} className="text-h3 font-semibold text-label">{title}</h2>
           {caption && <p className="mt-0.5 text-caption text-label-2">{caption}</p>}
         </div>

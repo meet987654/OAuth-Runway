@@ -24,7 +24,7 @@ export function Table({ head, rows, minWidth, numeric, caption }: { head: ReactN
         <thead>
           <tr className="border-b border-separator">
             {head.map((h, j) => (
-              <th key={j} scope="col" className={`px-4 py-2 text-caption font-medium text-label-2 ${num[j] ? "text-right" : ""}`}>{h}</th>
+              <th key={j} scope="col" className={`px-4 py-2.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.06em] text-label-2 ${num[j] ? "text-right" : ""}`}>{h}</th>
             ))}
           </tr>
         </thead>

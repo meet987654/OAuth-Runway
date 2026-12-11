@@ -3,10 +3,10 @@ import type { ComponentProps, ReactNode } from "react";
 
 const VARIANT = {
   secondary: "border border-hairline bg-card text-label shadow-control hover:bg-card-hover active:bg-fill",
-  primary: "bg-accent-strong text-white shadow-control hover:brightness-110 active:brightness-95",
+  primary: "bg-ink text-on-ink shadow-control hover:opacity-90 active:opacity-80",
   ghost: "text-label-2 hover:bg-fill hover:text-label",
 } as const;
-const SIZE = { sm: "h-7 gap-1.5 rounded-[6px] px-2.5 text-body", md: "h-8 gap-1.5 rounded-[8px] px-3 text-body" } as const;
+const SIZE = { sm: "h-8 gap-1.5 rounded-[8px] px-3 text-[13px]", md: "h-10 gap-2 rounded-[10px] px-4 text-body" } as const;
 
 export type ButtonVariant = keyof typeof VARIANT;
 
