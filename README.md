@@ -113,5 +113,5 @@ Railway: see [docs/DEPLOY.md](docs/DEPLOY.md) (config in `.railway/railway.ts`, 
 - `lib/report/`: the verification report and `/ops` (shared document model, CSV parser, Wilson interval).
 - `data/guides/`: six library guides, written from the providers' docs. Every quote is re-checked by `pnpm check-quotes`.
 - `app/`: home, live run, guide pages, exports, `/report`, `/ops`, `/api/generate` (SSE), `/api/health`.
-- `app/_components/ui/`: the design system (macOS-style, light and dark): Toolbar, Sidebar, Card, Badge, EvidencePill, Segmented, Toggle, Banner, StatTile, Table, Button. Colours, type scale and shadows are CSS variables in `app/globals.css` (`@theme`); only those tokens exist as Tailwind colours.
+- `app/_components/ui/`: the design system (paper and ink with a runway-orange signal colour, Geist type, light and dark): Toolbar, Footer, Logo, Dither (8x8 Bayer dither art), Sidebar, Card, Badge, EvidencePill, Segmented, Toggle, Banner, StatTile, Table, Button. Colours, type scale and shadows are CSS variables in `app/globals.css` (`@theme`); only those tokens exist as Tailwind colours.
 - `docs/`: [HANDOFF](docs/HANDOFF.md), [CORRECTIONS](docs/CORRECTIONS.md), [VERIFICATION](docs/VERIFICATION.md), [DEPLOY](docs/DEPLOY.md), [SUBMISSION](docs/SUBMISSION.md), and the verification sample.

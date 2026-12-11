@@ -60,7 +60,7 @@ export function LiveRun({ query }: { query: string }) {
         <div className="relative h-28 overflow-hidden rounded-[14px] border border-hairline bg-card shadow-card">
           <Dither variant="wave" animate={!final} cell={3} tone={final ? "quiet" : "accent"} className="absolute inset-0" />
           <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3 py-2.5">
-            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{final ? "Run complete" : "Agent running"}</span>
+            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{!final ? "Agent running" : "slug" in final ? "Run complete" : "busy" in final ? "Nothing run" : "Stopped"}</span>
             <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 tabular-nums backdrop-blur" aria-live="off">{final ? `finished in ${total} s` : `t+${total} s`}</span>
           </div>
         </div>
