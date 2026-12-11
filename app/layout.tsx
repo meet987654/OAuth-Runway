@@ -25,7 +25,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a href="#main" className="sr-only z-50 rounded-[6px] bg-card px-3 py-2 text-body text-label shadow-pop focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
           Skip to content
         </a>
-        <div className="flex min-h-screen flex-col">
+        {/* overflow-x: clip (not hidden) keeps sticky headers working while hidden popovers can't widen the page. */}
+        <div className="flex min-h-screen flex-col overflow-x-clip">
           <Toolbar />
           <div className="flex-1">{children}</div>
           <Footer />

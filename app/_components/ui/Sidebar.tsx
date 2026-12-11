@@ -14,8 +14,9 @@ function AppItem({ a, current }: { a: SidebarApp; current: boolean }) {
       <Link
         href={`/guides/${a.slug}`}
         aria-current={current ? "page" : undefined}
-        className={`flex h-8 items-center gap-2 rounded-[6px] px-2 text-body transition duration-150 ease-out ${current ? "bg-fill-2 font-medium text-label" : "text-label hover:bg-fill"}`}
+        className={`relative flex h-8 items-center gap-2 rounded-[8px] px-2 text-[13px] transition duration-150 ease-out ${current ? "bg-card font-medium text-label shadow-control" : "text-label-2 hover:bg-fill hover:text-label"}`}
       >
+        {current && <span aria-hidden className="absolute -left-2.5 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent" />}
         <GradeBadge size="sm" grade={a.grade} range={a.range} />
         <span className="min-w-0 truncate">{a.name}</span>
       </Link>

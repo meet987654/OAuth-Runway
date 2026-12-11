@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AtAGlance, ScopePicker, ScopeProvider } from "@/app/_components/GradePanel";
 import { CopyButton } from "@/app/_components/CopyButton";
 import { Recheck } from "@/app/_components/Recheck";
-import { Badge, Banner, ButtonLink, Card, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp } from "@/app/_components/ui";
+import { Badge, Banner, ButtonLink, Card, Dither, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp } from "@/app/_components/ui";
 import { findGuide, libraryGuides, recentGenerated } from "@/lib/guides";
 import type { Evidence, Guide } from "@/lib/schema";
 import { composioSteps, evidenceCounts, fmtHours, fmtWait, guideState, hasScopeTiers, ledger, stateLabel, WHO } from "@/lib/ui/view";
@@ -72,15 +72,23 @@ export default async function GuidePage({ params, searchParams }: Props) {
   return (
     <div className="flex">
       <Sidebar library={library.map((x) => toSidebar(x))} generated={recent.map((r) => toSidebar(r.guide, r.slug))} current={slug} sections={sections} />
-      <main id="main" className="min-w-0 flex-1 px-4 pb-20 pt-6 sm:px-8 sm:pt-8">
-        <div className="mx-auto max-w-[960px] space-y-8">
+      <main id="main" className="min-w-0 flex-1 px-4 pb-24 pt-6 sm:px-8 sm:pt-8">
+        <div className="mx-auto max-w-[960px] space-y-10">
           <ScopeProvider guide={g}>
             {/* Header card: name, meta, actions; grade and the two clocks. */}
-            <Card id="overview" className="scroll-mt-20">
-              <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-4 pt-5 sm:px-6">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span aria-hidden className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-fill-2 text-h2 font-semibold text-label">{g.app_name[0]}</span>
-                  <div className="min-w-0">
+            <Card id="overview" className="scroll-mt-24 overflow-hidden">
+              {/* Per-app dither banner: the same slug always draws the same field. */}
+              <div className="relative h-28 border-b border-separator bg-fill sm:h-32">
+                <Dither variant="field" seed={slug} cell={3} className="absolute inset-0 opacity-80 dark:opacity-45" />
+                <div className="absolute inset-x-0 top-0 flex items-center justify-between px-5 py-3 sm:px-6">
+                  <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{found.source === "library" ? "Library" : "Agent run"} / {slug}</span>
+                  {found.version && <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">v{found.version}</span>}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-5 sm:px-6">
+                <div className="flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-end sm:gap-4">
+                  <span aria-hidden className="-mt-9 inline-flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-[16px] border-4 border-card bg-ink text-[30px] font-semibold tracking-[-0.04em] text-on-ink shadow-pop">{g.app_name[0]}</span>
+                  <div className="min-w-0 sm:pt-4">
                     <h1 className="text-h1 font-semibold text-label">{g.app_name}</h1>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-label-2">
                       {managed ? <Badge tone="green">Managed OAuth available</Badge> : <Badge>Bring your own app</Badge>}
@@ -92,7 +100,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
                     </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 sm:pt-4">
                   <CopyButton label="Copy link" icon="link" />
                   <ButtonLink plain href={`/guides/${slug}.md`}><FileText {...ICON} />Markdown</ButtonLink>
                   <ButtonLink plain href={`/guides/${slug}/checklist.md`}><ListChecks {...ICON} />Checklist</ButtonLink>
@@ -116,12 +124,19 @@ export default async function GuidePage({ params, searchParams }: Props) {
                 <AtAGlance />
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-separator px-5 py-3 sm:px-6" aria-label="Evidence in this guide">
-                <span className="mr-1 text-caption text-label-2">{counts.total} claims</span>
-                <Badge tone="green">{counts.tested} tested</Badge>
-                <Badge tone="blue">{counts.sourced} sourced ({counts.verified} verified)</Badge>
-                <Badge tone="amber">{counts.uncertain} uncertain</Badge>
-                <Badge>{counts.estimate} our estimates</Badge>
+              <div className="border-t border-separator px-5 py-4 sm:px-6" aria-label="Evidence in this guide">
+                <div aria-hidden className="flex h-1.5 overflow-hidden rounded-full bg-fill-2">
+                  {([["bg-green", counts.tested], ["bg-blue", counts.sourced], ["bg-amber", counts.uncertain], ["bg-label-3", counts.estimate]] as const).map(([c, n]) => (
+                    n > 0 ? <span key={c} className={`${c} h-full border-r-2 border-card last:border-r-0`} style={{ width: `${(n / Math.max(1, counts.total)) * 100}%` }} /> : null
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="eyebrow mr-1">{counts.total} claims</span>
+                  <Badge tone="green">{counts.tested} tested</Badge>
+                  <Badge tone="blue">{counts.sourced} sourced ({counts.verified} verified)</Badge>
+                  <Badge tone="amber">{counts.uncertain} uncertain</Badge>
+                  <Badge>{counts.estimate} our estimates</Badge>
+                </div>
               </div>
             </Card>
 
@@ -154,7 +169,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
             </Banner>
 
             {g.unknowns?.length ? (
-              <Group id="unknowns" title="What we couldn't confirm" aside={g.provider_email_draft ? <CopyButton text={g.provider_email_draft} label="Copy email to provider" icon="mail" /> : undefined}>
+              <Group id="unknowns" index="Open questions" title="What we couldn't confirm" aside={g.provider_email_draft ? <CopyButton text={g.provider_email_draft} label="Copy email to provider" icon="mail" /> : undefined}>
                 <Card>
                   <Rows>
                     {g.unknowns.map((u) => (
@@ -172,12 +187,13 @@ export default async function GuidePage({ params, searchParams }: Props) {
             ) : null}
 
             {/* Setup stages */}
-            <Group id="stages" title="Setup stages" caption="In order. Filled numbers count toward the first connection; the rest only toward production.">
+            <Group id="stages" index="01 / Path" title="Setup stages" caption="In order. Filled numbers count toward the first connection; the rest only toward production.">
               <Card>
                 <ol className="divide-y divide-separator">
                   {g.stages.map((st, i) => (
-                    <li key={st.id} className="flex gap-3 px-4 py-4">
-                      <span aria-hidden className={`mt-px inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-caption font-semibold tabular-nums ${st.phase === "first_connection" ? "bg-label text-window" : "bg-fill-2 text-label-2"}`}>{i + 1}</span>
+                    <li key={st.id} className="relative flex gap-3 px-4 py-4">
+                      {i < g.stages.length - 1 && <span aria-hidden className="absolute bottom-[-17px] left-[27px] top-[44px] w-px border-l border-dashed border-label-3" />}
+                      <span aria-hidden className={`relative mt-px inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-caption font-semibold tabular-nums ${st.phase === "first_connection" ? "bg-ink text-on-ink" : "border border-hairline bg-card text-label-2"}`}>{i + 1}</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h3 className="mr-1 text-body font-semibold text-label">{st.title}</h3>
@@ -211,7 +227,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
             </Group>
 
             {/* Review */}
-            <Group id="review" title="Review" caption={g.review.applies_to === "listing" ? "The cited review covers the Marketplace listing; review for unlisted apps is unconfirmed." : undefined}>
+            <Group id="review" index="02 / Gate" title="Review" caption={g.review.applies_to === "listing" ? "The cited review covers the Marketplace listing; review for unlisted apps is unconfirmed." : undefined}>
               <Card>
                 <Rows>
                   <FieldRow label="Required for production"><Claim e={g.review.required_for_production.evidence}>{yn(g.review.required_for_production.value)}</Claim></FieldRow>
@@ -224,15 +240,15 @@ export default async function GuidePage({ params, searchParams }: Props) {
             </Group>
 
             {/* Scopes (switches when tiers matter) */}
-            <Group id="scopes" title={tiers ? "Scopes: pick what your agent needs" : "Scopes"}>
+            <Group id="scopes" index="03 / Access" title={tiers ? "Scopes: pick what your agent needs" : "Scopes"}>
               <Card><ScopePicker /></Card>
             </Group>
           </ScopeProvider>
 
           {/* Requirements & gotchas */}
-          <section id="requirements" aria-label="Requirements and gotchas" className="grid scroll-mt-20 gap-8 md:grid-cols-2">
+          <section id="requirements" aria-label="Requirements and gotchas" className="grid scroll-mt-24 gap-8 md:grid-cols-2">
             {([["Requirements", g.requirements, Square], ["Gotchas", g.gotchas, TriangleAlert]] as const).map(([title, list, Icon]) => (
-              <Group key={title} title={title}>
+              <Group key={title} index={title === "Requirements" ? "04 / Before you start" : "04 / Watch out"} title={title}>
                 <Card>
                   {list.length === 0 ? <Empty>None listed.</Empty> : (
                     <ul className="divide-y divide-separator">
@@ -250,7 +266,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
           </section>
 
           {/* Blockers */}
-          <Group id="blockers" title="Blockers → what to do" aside={g.provider_email_draft ? <CopyButton text={g.provider_email_draft} label="Copy email to provider" icon="mail" /> : undefined}>
+          <Group id="blockers" index="05 / Fixes" title="Blockers → what to do" aside={g.provider_email_draft ? <CopyButton text={g.provider_email_draft} label="Copy email to provider" icon="mail" /> : undefined}>
             <Card>
               {g.blockers.length ? (
                 <Rows>
@@ -269,8 +285,8 @@ export default async function GuidePage({ params, searchParams }: Props) {
           </Group>
 
           {/* Agent checked / You do */}
-          <section id="handoff" aria-label="Agent checked and you do" className="grid scroll-mt-20 gap-8 md:grid-cols-2">
-            <Group title="The agent checked">
+          <section id="handoff" aria-label="Agent checked and you do" className="grid scroll-mt-24 gap-8 md:grid-cols-2">
+            <Group index="06 / Done for you" title="The agent checked">
               <Card>
                 {g.agent_checks.length === 0 ? <Empty>No checks recorded.</Empty> : (
                   <Rows>
@@ -284,12 +300,12 @@ export default async function GuidePage({ params, searchParams }: Props) {
                 )}
               </Card>
             </Group>
-            <Group title="You do">
+            <Group index="06 / Your turn" title="You do">
               <Card>
                 <ol className="divide-y divide-separator">
                   {g.you_do.map((y, i) => (
                     <li key={i} className="flex gap-2.5 px-4 py-3">
-                      <span aria-hidden className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-strong text-caption font-semibold tabular-nums text-white">{i + 1}</span>
+                      <span aria-hidden className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-strong font-mono text-[11px] font-semibold tabular-nums text-white">{i + 1}</span>
                       <span className="min-w-0 text-label [overflow-wrap:anywhere]">{y.url ? <a className={linkCls} href={y.url}>{y.step}</a> : y.step}</span>
                     </li>
                   ))}
@@ -299,7 +315,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
           </section>
 
           {/* Composio */}
-          <Group id="composio" title="Using it in Composio" caption="Bring your own OAuth app with a custom auth config.">
+          <Group id="composio" index="07 / Composio" title="Using it in Composio" caption="Bring your own OAuth app with a custom auth config.">
             <Card>
               <ol className="divide-y divide-separator">
                 {composioSteps(g).map((x, i) => (
@@ -313,9 +329,9 @@ export default async function GuidePage({ params, searchParams }: Props) {
           </Group>
 
           {/* Evidence ledger (collapsible) */}
-          <section id="ledger" aria-labelledby="ledger-title" className="scroll-mt-20">
-            <details className="expand group rounded-[10px] border border-hairline bg-card shadow-card">
-              <summary className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-[10px] px-4 py-3 transition duration-150 ease-out hover:bg-fill">
+          <section id="ledger" aria-labelledby="ledger-title" className="scroll-mt-24">
+            <details className="expand group rounded-[12px] border border-hairline bg-card shadow-card">
+              <summary className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-[12px] px-4 py-3 transition duration-150 ease-out hover:bg-fill">
                 <span className="flex items-center gap-2">
                   <ChevronRight {...ICON} className="expand-chevron text-label-2 transition-transform duration-200 ease-out" />
                   <h2 id="ledger-title" className="text-h3 font-semibold text-label">Evidence ledger</h2>
