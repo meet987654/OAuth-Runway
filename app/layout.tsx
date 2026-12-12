@@ -10,15 +10,13 @@ const serif = Hedvig_Letters_Serif({ subsets: ["latin"], axes: ["opsz"], variabl
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "OAuth Runway",
+  title: "Runway",
   description: "How long until your agent's users can connect an app, and what blocks you.",
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f5f1" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c0b0a" },
-  ],
+  themeColor: "#f6f5f1",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

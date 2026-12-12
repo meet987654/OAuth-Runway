@@ -20,8 +20,8 @@ const versionOf = async (sp: Props["searchParams"]) => {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const v = await versionOf(searchParams);
   const found = await findGuide((await params).slug, v ? { version: v } : {});
-  if (!found) return { title: "Guide not found · OAuth Runway" };
-  return { title: `${found.guide.app_name}: ${stateLabel(guideState(found.guide))} · OAuth Runway`, description: `How long until your agent's users can connect ${found.guide.app_name}, and what blocks you.` };
+  if (!found) return { title: "Guide not found · Runway" };
+  return { title: `${found.guide.app_name}: ${stateLabel(guideState(found.guide))} · Runway`, description: `How long until your agent's users can connect ${found.guide.app_name}, and what blocks you.` };
 }
 
 const host = (u: string) => {
@@ -79,7 +79,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
             <Card id="overview" className="scroll-mt-24 overflow-hidden">
               {/* Per-app dither banner: the same slug always draws the same field. */}
               <div className="relative h-28 border-b border-separator bg-fill sm:h-32">
-                <Dither variant="field" seed={slug} cell={3} className="absolute inset-0 opacity-80 dark:opacity-45" />
+                <Dither variant="field" seed={slug} cell={3} className="absolute inset-0 opacity-80" />
                 <div className="absolute inset-x-0 top-0 flex items-center justify-between px-5 py-3 sm:px-6">
                   <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{found.source === "library" ? "Library" : "Agent run"} / {slug}</span>
                   {found.version && <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">v{found.version}</span>}

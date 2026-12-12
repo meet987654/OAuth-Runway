@@ -5,7 +5,7 @@ import { loadOpsInput } from "@/lib/report/loadOps";
 import { opsTiles } from "@/lib/report/tiles";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Ops · OAuth Runway" };
+export const metadata: Metadata = { title: "Ops · Runway" };
 
 export default async function OpsPage() {
   try {

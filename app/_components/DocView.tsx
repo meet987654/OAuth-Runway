@@ -29,7 +29,7 @@ export function DocView({ doc, tiles }: { doc: Doc; tiles?: Tile[] }) {
       <header className="relative overflow-hidden rounded-[16px] border border-hairline bg-card shadow-card">
         <Dither variant="field" seed={doc.title} cell={3} tone="quiet" className="absolute inset-0 opacity-60 [mask-image:linear-gradient(to_left,#000_10%,transparent_75%)]" />
         <div className="relative px-5 py-8 sm:px-7 sm:py-10">
-          <div className="eyebrow">OAuth Runway / {doc.title.split(/[:·]/)[0]!.trim()}</div>
+          <div className="eyebrow">Runway / {doc.title.split(/[:·]/)[0]!.trim()}</div>
           <h1 className="mt-2 max-w-[24ch] text-h1 font-semibold text-label">{doc.title}</h1>
         </div>
       </header>

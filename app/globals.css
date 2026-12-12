@@ -1,15 +1,14 @@
 @import "tailwindcss";
 
 /*
- * OAuth Runway design tokens. Warm paper and ink, one signal colour (runway orange), status colours only where
+ * Runway design tokens. Warm paper and ink, one signal colour (runway orange), status colours only where
  * they carry meaning (green = Tested, blue = Sourced, amber = Uncertain, red = failed/busy).
- * Raw values live in --sys-*; light and dark both come from prefers-color-scheme.
+ * Raw values live in --sys-*. The app is light only, whatever the system setting.
  * Text colours are chosen for WCAG AA (4.5:1) on their own backgrounds: the bright signal orange is used for
  * fills, rings and art; links use a deeper shade of it.
  */
-:root,
-.scheme-light {
-  color-scheme: light dark;
+:root {
+  color-scheme: light;
 
   --sys-backdrop: #efede8;
   --sys-window: #f6f5f1;
@@ -59,61 +58,6 @@
 
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --sys-backdrop: #080807;
-    --sys-window: #0c0b0a;
-    --sys-card: #141311;
-    --sys-card-hover: #1a1916;
-    --sys-fill: rgb(255 250 240 / 0.05);
-    --sys-fill-2: rgb(255 250 240 / 0.09);
-    --sys-hairline: rgb(255 250 240 / 0.09);
-    --sys-separator: rgb(255 250 240 / 0.065);
-    --sys-label: #f3f1ec;
-    --sys-label-2: #a6a198;
-    --sys-label-3: #6f6a62;
-    --sys-switch-off: #3d3a35;
-
-    --sys-accent: #ff6a2b;
-    --sys-accent-strong: #c43c00;
-    --sys-link: #ff8f5e;
-    --sys-ring: rgb(255 106 43 / 0.42);
-    --sys-ink: #f3f1ec;
-    --sys-on-ink: #0c0b0a;
-    --sys-art: #f3f1ec;
-
-    --sys-toolbar: rgb(12 11 10 / 0.72);
-    --sys-toolbar-solid: #100f0d;
-    --sys-sidebar: rgb(12 11 10 / 0.6);
-    --sys-sidebar-solid: #0f0e0c;
-
-    --sys-green: #32d74b;
-    --sys-green-bg: rgb(50 215 75 / 0.14);
-    --sys-blue: #64b0ff;
-    --sys-blue-bg: rgb(10 132 255 / 0.18);
-    --sys-amber: #ffc247;
-    --sys-amber-bg: rgb(255 159 10 / 0.16);
-    --sys-red: #ff6b61;
-    --sys-red-bg: rgb(255 69 58 / 0.16);
-    --sys-teal: #5ed3e6;
-    --sys-teal-bg: rgb(90 200 250 / 0.14);
-    --sys-orange: #ffa05a;
-    --sys-orange-bg: rgb(255 146 48 / 0.15);
-    --sys-purple: #cf99ff;
-    --sys-purple-bg: rgb(191 90 242 / 0.17);
-
-    --sys-shadow-window: 0 0 0 1px rgb(255 250 240 / 0.06), 0 24px 64px -24px rgb(0 0 0 / 0.6);
-    --sys-shadow-card: 0 1px 0 rgb(0 0 0 / 0.3);
-    --sys-shadow-control: 0 1px 1px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 250 240 / 0.06);
-    --sys-shadow-pop: 0 0 0 1px rgb(255 250 240 / 0.1), 0 8px 20px rgb(0 0 0 / 0.35), 0 24px 48px -12px rgb(0 0 0 / 0.6);
-
-  }
-}
-
-/* Always light, whatever the system setting: the landing hero sits on a daylight photo. */
-.scheme-light {
-  color-scheme: light;
-}
 
 @theme inline {
   /* Only the design system's colours exist as utilities. */

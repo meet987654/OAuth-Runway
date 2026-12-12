@@ -49,7 +49,7 @@ export function Toolbar() {
   const path = usePathname() ?? "/";
   const home = path === "/";
   const showSearch = !home;
-  // On the landing page the bar sits on the hero's sky (always light) until the page scrolls.
+  // On the landing page the bar sits clear on the hero's sky until the page scrolls.
   const [top, setTop] = useState(true);
   useEffect(() => {
     if (!home) return;
@@ -60,11 +60,11 @@ export function Toolbar() {
   }, [home]);
   const clear = home && top;
   return (
-    <header className={`sticky top-0 z-30 border-b transition-colors duration-200 ease-out ${clear ? "scheme-light border-transparent" : "glass-toolbar border-hairline"}`}>
+    <header className={`sticky top-0 z-30 border-b transition-colors duration-200 ease-out ${clear ? "border-transparent" : "glass-toolbar border-hairline"}`}>
       <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-4 px-4 sm:px-8">
         <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-[6px] pr-1 text-h3 font-semibold tracking-[-0.02em] text-label">
           <LogoMark />
-          <span>OAuth Runway</span>
+          <span>Runway</span>
           <span className="hidden rounded-full border border-hairline px-1.5 font-mono text-[10px] font-medium uppercase leading-[16px] tracking-[0.06em] text-label-2 md:inline">beta</span>
         </Link>
         <div className="hidden flex-1 justify-center sm:flex">

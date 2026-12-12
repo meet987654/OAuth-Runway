@@ -2,7 +2,7 @@
 /**
  * Ordered-dither art (8x8 Bayer matrix). A brightness field is computed per low-resolution pixel and thresholded
  * against the matrix, so every pixel is either ink or transparent; the canvas is scaled up with hard edges.
- * The ink colour is the element's CSS `color` (text-art by default), so the art follows light and dark mode.
+ * The ink colour is the element's CSS `color` (text-art by default).
  * Decorative only: aria-hidden, nothing on the server, and static when the user prefers reduced motion.
  */
 import { useEffect, useRef } from "react";
@@ -137,7 +137,7 @@ const wave: Field = (u, v, t, aspect) => {
 
 const TONE = { art: "text-art", accent: "text-accent", quiet: "text-label-3" } as const;
 
-/** ink: the main field; accent: drawn on top in the signal colour; print: in light mode, ink is shadow, not light. */
+/** ink: the main field; accent: drawn on top in the signal colour; print: ink is shadow, not light. */
 const SCENES: Record<DitherVariant, { ink: Field; accent?: Field; print?: boolean }> = {
   runway: { ink: runway, accent: runwayLights, print: true },
   orb: { ink: orb },
@@ -173,9 +173,8 @@ export function Dither({
     const { ink: f, accent: fa, print } = SCENES[variant];
     const s = seedOf(seed || variant);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const dark = window.matchMedia("(prefers-color-scheme: dark)");
     let raf = 0, last = 0, w = 0, h = 0, img: ImageData | null = null, rgb: [number, number, number] = [0, 0, 0];
-    let acc: [number, number, number] = [255, 90, 31], invert = false;
+    let acc: [number, number, number] = [255, 90, 31];
     const t0 = performance.now();
 
     const readColor = () => {
@@ -183,7 +182,6 @@ export function Dither({
       rgb = m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [0, 0, 0];
       const hex = getComputedStyle(document.documentElement).getPropertyValue("--sys-accent").trim().replace("#", "");
       if (hex.length === 6) acc = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-      invert = !!print && !dark.matches;
     };
     const size = () => {
       const r = canvas.getBoundingClientRect();
@@ -206,7 +204,7 @@ export function Dither({
             continue;
           }
           let b = f(u, v, t, aspect, s, px);
-          if (print) b = invert ? Math.pow(1 - b, 1.15) : Math.pow(b, 1.5) * 0.85; // on dark, dimmer: it is dusk
+          if (print) b = Math.pow(1 - b, 1.15); // on paper, ink is shadow
           d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = b > th ? 255 : 0;
         }
       }
@@ -228,12 +226,10 @@ export function Dither({
     redraw();
     const ro = new ResizeObserver(() => { size(); if (!animate || reduce.matches) draw(0.8); });
     ro.observe(canvas);
-    dark.addEventListener("change", redraw);
     reduce.addEventListener("change", start);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
-      dark.removeEventListener("change", redraw);
       reduce.removeEventListener("change", start);
     };
   }, [variant, seed, cell, animate, fps, tone]);

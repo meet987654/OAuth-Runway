@@ -4,7 +4,7 @@ import { loadReportSnapshot } from "@/lib/report/snapshot";
 import { reportTiles } from "@/lib/report/tiles";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Verification report · OAuth Runway" };
+export const metadata: Metadata = { title: "Verification report · Runway" };
 
 /** Renders the committed report (docs/verification-report.json, same content as docs/VERIFICATION.md). */
 export default async function ReportPage() {

@@ -1,7 +1,5 @@
 import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { Preview } from "@/app/_components/Preview";
-import { SceneBack, SceneFront } from "@/app/_components/HeroScene";
 import { AppLogo, Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { guideState } from "@/lib/ui/view";
@@ -25,15 +23,26 @@ const HOW = [
 
 export default async function Home() {
   const [library, recent] = await Promise.all([libraryGuides(), recentGenerated(24)]);
-  const preview = library.find((g) => g.slug === "gmail") ?? library[0];
   return (
     <main id="main">
-      {/* Hero: sky, the headline and search (a GET form: works without JavaScript), then the product behind the hills.
-          The photo fills the width from 1440px up, so the hero grows with it (65.27vw = the photo's aspect) and the
-          preview's top follows the hill crest (41.88vw down), keeping the same overlap at any width. */}
-      <section className="scheme-light relative -mt-14 h-[1000px] overflow-hidden bg-window pt-14 sm:h-[max(980px,65.27vw)]">
-        <SceneBack className="absolute inset-0 h-full w-full" />
-        <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-4 pt-8 text-center sm:px-8 sm:pt-10">
+      {/* Hero: one image (sky, mountains, the Runway screen and the hills in front of it, public/hero/hero.webp).
+          From sm up the headline and search sit in its sky and the image covers the section, anchored at the bottom
+          so the screen and hills always show; on phones the text sits above it on the sky's colour and the image
+          follows at its own aspect, so the screen is never cropped. The search is a GET form: works without JS. */}
+      <section className="relative -mt-14 flex flex-col overflow-hidden bg-[#52b9f6] pt-14 sm:block sm:h-[max(880px,60vw)] sm:bg-transparent">
+        {/* Phones: blend the flat sky above into the top edge of the image. */}
+        <div aria-hidden className="pointer-events-none relative order-2 -mb-24 h-24 bg-[linear-gradient(#52b9f6,rgb(82_185_246/0))] sm:hidden" style={{ zIndex: 1 }} />
+        {/* eslint-disable-next-line @next/next/no-img-element -- a single decorative hero image */}
+        <img
+          src="/hero/hero.webp"
+          alt=""
+          aria-hidden
+          width={2560}
+          height={1441}
+          fetchPriority="high"
+          className="relative order-2 block w-full sm:absolute sm:inset-0 sm:h-full sm:object-cover sm:object-bottom"
+        />
+        <div className="relative z-10 order-1 mx-auto flex w-full max-w-[1200px] flex-col items-center px-4 pb-8 pt-8 text-center sm:px-8 sm:pb-0 sm:pt-10">
           <p className="inline-flex items-center gap-2 rounded-full bg-card/85 p-1 pr-3 text-caption text-label-2 shadow-card ring-1 ring-hairline backdrop-blur">
             <span className="rounded-full bg-ink px-2.5 py-0.5 font-medium text-on-ink">For AI agents</span>
             <span className="font-mono text-[11px] tracking-[0.02em]">OAuth readiness, with evidence</span>
@@ -41,7 +50,7 @@ export default async function Home() {
           <h1 className="mt-5 font-serif text-[clamp(42px,5.4vw,72px)] font-normal leading-[1] tracking-[-0.035em] text-label">
             Know the runway.<br />Then build.
           </h1>
-          <p className="mt-4 max-w-[48ch] text-[15px] leading-[22px] text-label-2">
+          <p className="mt-4 max-w-[48ch] text-[15px] leading-[22px] text-label">
             Name an app. See how long until your agent&apos;s users can connect it, what blocks them, and the source behind every claim.
           </p>
           <div className="mt-6 w-full max-w-[440px] text-left">
@@ -49,20 +58,12 @@ export default async function Home() {
           </div>
         </div>
 
-        {preview && (
-          <div className="absolute left-1/2 top-[520px] z-10 w-[min(880px,calc(100%-32px))] -translate-x-1/2 sm:top-[max(469px,calc(41.88vw-160px))]">
-            <Preview apps={library} focus={preview} />
-          </div>
-        )}
-
-        <SceneFront className="pointer-events-none absolute inset-0 z-20 h-full w-full" />
-
-        <div className="absolute inset-x-0 bottom-[7%] z-30 px-4 text-center">
-          <p className="text-body text-white/85 [text-shadow:0_1px_8px_rgb(0_0_0/0.25)]">Guides ready for</p>
+        <div className="relative z-30 order-3 bg-[#4f8a1c] px-4 py-6 text-center sm:absolute sm:inset-x-0 sm:bottom-[4%] sm:bg-transparent sm:py-0">
+          <p className="text-body text-white/90 [text-shadow:0_1px_8px_rgb(0_0_0/0.3)]">Guides ready for</p>
           <ul className="mx-auto mt-4 flex max-w-[900px] flex-wrap items-center justify-center gap-x-10 gap-y-3">
             {library.map((g) => (
               <li key={g.slug}>
-                <Link href={`/guides/${g.slug}`} className="inline-flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.25)] transition duration-150 ease-out hover:opacity-80">
+                <Link href={`/guides/${g.slug}`} className="inline-flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.3)] transition duration-150 ease-out hover:opacity-80">
                   <AppLogo slug={g.slug} homepage={g.homepage} size={28} className="shadow-pop ring-0" />
                   {g.app_name.replace(/ \(.*\)$/, "")}
                 </Link>
