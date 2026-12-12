@@ -1,7 +1,7 @@
 import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { Preview } from "@/app/_components/Preview";
-import { SceneBack, SceneFront } from "@/app/_components/RunwayScene";
+import { SceneBack, SceneFront } from "@/app/_components/HeroScene";
 import { AppLogo, Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { guideState } from "@/lib/ui/view";
@@ -28,35 +28,36 @@ export default async function Home() {
   const preview = library.find((g) => g.slug === "gmail") ?? library[0];
   return (
     <main id="main">
-      {/* Hero: sky, the headline and search (a GET form: works without JavaScript), then the product rising from
-          behind the hills, with the runway running up through them. */}
-      <section className="scheme-light relative -mt-14 h-[1040px] overflow-hidden bg-window pt-14 sm:h-[1080px]">
+      {/* Hero: sky, the headline and search (a GET form: works without JavaScript), then the product behind the hills.
+          The photo fills the width from 1440px up, so the hero grows with it (65.27vw = the photo's aspect) and the
+          preview's top follows the hill crest (41.88vw down), keeping the same overlap at any width. */}
+      <section className="scheme-light relative -mt-14 h-[1000px] overflow-hidden bg-window pt-14 sm:h-[max(980px,65.27vw)]">
         <SceneBack className="absolute inset-0 h-full w-full" />
-        <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-4 pt-10 text-center sm:px-8 sm:pt-12">
+        <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-4 pt-8 text-center sm:px-8 sm:pt-10">
           <p className="inline-flex items-center gap-2 rounded-full bg-card/85 p-1 pr-3 text-caption text-label-2 shadow-card ring-1 ring-hairline backdrop-blur">
             <span className="rounded-full bg-ink px-2.5 py-0.5 font-medium text-on-ink">For AI agents</span>
             <span className="font-mono text-[11px] tracking-[0.02em]">OAuth readiness, with evidence</span>
           </p>
-          <h1 className="mt-6 font-serif text-[clamp(46px,7vw,84px)] font-normal leading-[1] tracking-[-0.035em] text-label">
+          <h1 className="mt-5 font-serif text-[clamp(42px,5.4vw,72px)] font-normal leading-[1] tracking-[-0.035em] text-label">
             Know the runway.<br />Then build.
           </h1>
-          <p className="mt-5 max-w-[44ch] text-[16px] leading-[24px] text-label-2">
+          <p className="mt-4 max-w-[48ch] text-[15px] leading-[22px] text-label-2">
             Name an app. See how long until your agent&apos;s users can connect it, what blocks them, and the source behind every claim.
           </p>
-          <div className="mt-7 w-full max-w-[500px] text-left">
+          <div className="mt-6 w-full max-w-[440px] text-left">
             <SearchField size="lg" />
           </div>
         </div>
 
         {preview && (
-          <div className="relative z-10 mx-auto mt-12 w-[min(900px,calc(100%-32px))]">
+          <div className="absolute left-1/2 top-[520px] z-10 w-[min(880px,calc(100%-32px))] -translate-x-1/2 sm:top-[max(469px,calc(41.88vw-160px))]">
             <Preview apps={library} focus={preview} />
           </div>
         )}
 
         <SceneFront className="pointer-events-none absolute inset-0 z-20 h-full w-full" />
 
-        <div className="absolute inset-x-0 bottom-12 z-30 px-4 text-center sm:bottom-14">
+        <div className="absolute inset-x-0 bottom-[7%] z-30 px-4 text-center">
           <p className="text-body text-white/85 [text-shadow:0_1px_8px_rgb(0_0_0/0.25)]">Guides ready for</p>
           <ul className="mx-auto mt-4 flex max-w-[900px] flex-wrap items-center justify-center gap-x-10 gap-y-3">
             {library.map((g) => (

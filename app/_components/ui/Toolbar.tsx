@@ -3,6 +3,7 @@
 import { Activity, ArrowRight, ClipboardCheck, LayoutGrid, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ICON } from "./Button";
 import { LogoMark } from "./Logo";
 
@@ -15,7 +16,7 @@ const NAV = [
 export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { size?: "sm" | "lg"; autoFocus?: boolean; defaultValue?: string }) {
   const lg = size === "lg";
   return (
-    <form action="/run" method="get" role="search" className={`group relative w-full ${lg ? "rounded-[14px] bg-card p-1.5 shadow-window ring-1 ring-hairline transition duration-150 ease-out focus-within:ring-2 focus-within:ring-accent" : ""}`}>
+    <form action="/run" method="get" role="search" className={`group relative w-full ${lg ? "rounded-full bg-card p-1.5 shadow-window ring-1 ring-hairline transition duration-150 ease-out focus-within:ring-2 focus-within:ring-accent" : ""}`}>
       <Search size={lg ? 18 : 15} strokeWidth={1.5} aria-hidden className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-label-2 ${lg ? "left-5" : "left-2.5"}`} />
       <input
         name="q"
@@ -31,12 +32,12 @@ export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { 
         placeholder={lg ? "Slack, Gmail, notion.so…" : "Look up an app"}
         className={`w-full text-label outline-none transition duration-150 ease-out placeholder:text-label-3 ${
           lg
-            ? "h-12 rounded-[10px] bg-transparent pl-11 pr-32 text-h3 focus-visible:outline-none"
+            ? "h-11 rounded-full bg-transparent pl-11 pr-32 text-h3 focus-visible:outline-none"
             : "h-8 rounded-[8px] border border-hairline bg-fill pl-8 pr-2.5 text-body focus-visible:border-accent focus-visible:bg-card focus-visible:outline-[3px] focus-visible:outline-offset-0"
         }`}
       />
       {lg && (
-        <button type="submit" className="absolute right-3 top-1/2 inline-flex h-10 -translate-y-1/2 items-center gap-1.5 rounded-[9px] bg-ink px-4 text-body font-medium text-on-ink transition duration-150 ease-out hover:opacity-90">
+        <button type="submit" className="absolute right-1.5 top-1/2 inline-flex h-10 -translate-y-1/2 items-center gap-1.5 rounded-full bg-ink px-5 text-body font-medium text-on-ink transition duration-150 ease-out hover:opacity-90">
           Look up <ArrowRight size={15} strokeWidth={1.75} aria-hidden className="transition-transform duration-150 ease-out group-focus-within:translate-x-0.5" />
         </button>
       )}
@@ -46,9 +47,20 @@ export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { 
 
 export function Toolbar() {
   const path = usePathname() ?? "/";
-  const showSearch = path !== "/";
+  const home = path === "/";
+  const showSearch = !home;
+  // On the landing page the bar sits on the hero's sky (always light) until the page scrolls.
+  const [top, setTop] = useState(true);
+  useEffect(() => {
+    if (!home) return;
+    const on = () => setTop(window.scrollY < 8);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, [home]);
+  const clear = home && top;
   return (
-    <header className="glass-toolbar sticky top-0 z-30 border-b border-hairline">
+    <header className={`sticky top-0 z-30 border-b transition-colors duration-200 ease-out ${clear ? "scheme-light border-transparent" : "glass-toolbar border-hairline"}`}>
       <div className="mx-auto flex h-14 max-w-[1200px] items-center gap-4 px-4 sm:px-8">
         <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-[6px] pr-1 text-h3 font-semibold tracking-[-0.02em] text-label">
           <LogoMark />
