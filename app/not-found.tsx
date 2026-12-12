@@ -1,20 +1,19 @@
-import { ButtonLink, Dither, SearchField } from "@/app/_components/ui";
+import { ButtonLink, Chip, PageTitle, SearchField, SkyBand } from "@/app/_components/ui";
 
+/** 404 in the landing page's world: the sky, a serif headline, the same search. */
 export default function NotFound() {
   return (
-    <main id="main" className="mx-auto grid max-w-[960px] items-center gap-10 px-4 py-16 sm:px-8 sm:py-24 md:grid-cols-[1fr_1.1fr]">
-      <div className="ticks mx-auto aspect-square w-full max-w-[340px] p-2">
-        <div className="relative h-full overflow-hidden rounded-[16px] border border-hairline bg-card shadow-card">
-          <Dither variant="orb" animate cell={3} className="absolute inset-0" />
-          <span className="eyebrow absolute left-3 top-3 rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">Err. 404</span>
-        </div>
-      </div>
-      <div>
-        <div className="eyebrow">Off the runway</div>
-        <h1 className="mt-2 text-h1 font-semibold text-label">Guide not found</h1>
-        <p className="mt-2 text-body text-label-2">There&apos;s no guide at this address. Look the app up, or open one from the library.</p>
-        <div className="mt-6"><SearchField /></div>
-        <div className="mt-4"><ButtonLink href="/">Open the library</ButtonLink></div>
+    <main id="main" className="mx-auto max-w-[1040px] px-4 py-10 sm:px-8 sm:py-16">
+      <div className="overflow-hidden rounded-[24px] border border-hairline shadow-window">
+        <SkyBand className="px-6 py-14 text-center sm:py-20">
+          <div className="relative mx-auto flex max-w-[520px] flex-col items-center">
+            <Chip>Error 404 · Off the runway</Chip>
+            <PageTitle className="mt-5">Guide not found</PageTitle>
+            <p className="mt-3 text-body text-label">There&apos;s no guide at this address. Look the app up, or open one from the library.</p>
+            <div className="mt-7 w-full text-left"><SearchField size="lg" /></div>
+            <div className="mt-4"><ButtonLink href="/">Open the library</ButtonLink></div>
+          </div>
+        </SkyBand>
       </div>
     </main>
   );

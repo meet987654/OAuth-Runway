@@ -29,7 +29,7 @@ export function Recheck({ guide }: { guide: Guide }) {
         {state.phase === "running" ? "Re-checking…" : "Re-check"}
       </Button>
       {state.phase !== "idle" && (
-        <div role="dialog" aria-label={`Re-check ${guide.app_name}`} className="fixed inset-x-3 bottom-3 z-40 mx-auto max-h-[60vh] max-w-[560px] overflow-auto rounded-[12px] border border-hairline bg-card p-4 text-body shadow-pop">
+        <div role="dialog" aria-label={`Re-check ${guide.app_name}`} className="fixed inset-x-3 bottom-3 z-40 mx-auto max-h-[60vh] max-w-[560px] overflow-auto rounded-[16px] border border-hairline bg-card p-4 text-body shadow-pop">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-h3 font-semibold text-label">Re-check {guide.app_name}</h2>
             {state.phase !== "running" && (

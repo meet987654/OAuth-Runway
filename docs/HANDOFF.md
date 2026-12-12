@@ -162,6 +162,8 @@ Most agent behaviour is in `tests/agent.test.ts`, which uses a scripted fake LLM
 
 ## UI (startup-style redesign, visual only)
 
+- The design system is written up in `docs/DESIGN.md`. The landing hero and the "How it works" section are the reference for every page: Hedvig serif titles, pill chips and buttons, 16/20/24px radii, `SkyBand` page headers, the ink focus card and the full footer.
+
 - Look: warm paper and ink, one signal colour (runway orange `--sys-accent`), mono uppercase eyebrows (`.eyebrow`), a faint grid behind the hero (`.bg-grid`) and dither art. Full-bleed layout with a sticky top bar and a footer (no macOS window frame).
 - Design tokens in `app/globals.css` (`--sys-*` raw values, light only whatever the system setting, mapped in `@theme inline`; `--color-*: initial` so only tokens exist). New tokens: `ink`, `on-ink`, `art`. Type: 14 body, 12 caption, 16/22/34 headings, `text-display` for the hero, weights 400/500/600. Fonts: Instrument Sans, JetBrains Mono and Hedvig Letters Serif (landing headlines), all Google Fonts via `next/font`. Landing hero: one generated image `public/hero/hero.webp` (sky, mountains, the Runway screen, hills), covering the section from `sm` up with the headline in its sky; on phones the text sits above it. The product is named "Runway" in the UI.
 - Dither art: `app/_components/ui/Dither.tsx`, an 8x8 Bayer ordered dither drawn on a low-res canvas and scaled with hard pixels. Variants: `runway` (unused since the photo hero), `field` (seeded by slug: guide banner, library cards, report/ops headers), `wave` (run screen, animated while the agent works), `orb` (404). Ink colour is the CSS `color`; static under `prefers-reduced-motion`; `aria-hidden`.

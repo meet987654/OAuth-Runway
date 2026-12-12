@@ -6,7 +6,7 @@ const VARIANT = {
   primary: "bg-ink text-on-ink shadow-control hover:opacity-90 active:opacity-80",
   ghost: "text-label-2 hover:bg-fill hover:text-label",
 } as const;
-const SIZE = { sm: "h-8 gap-1.5 rounded-[8px] px-3 text-[13px]", md: "h-10 gap-2 rounded-[10px] px-4 text-body" } as const;
+const SIZE = { sm: "h-8 gap-1.5 rounded-full px-3.5 text-[13px]", md: "h-10 gap-2 rounded-full px-5 text-body" } as const;
 
 export type ButtonVariant = keyof typeof VARIANT;
 

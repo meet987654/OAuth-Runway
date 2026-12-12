@@ -13,7 +13,7 @@ const TONE = {
 export function Banner({ tone = "neutral", icon: Icon, title, children, actions, role }: { tone?: keyof typeof TONE; icon: LucideIcon; title?: ReactNode; children?: ReactNode; actions?: ReactNode; role?: "status" | "alert" }) {
   const t = TONE[tone];
   return (
-    <div role={role} className={`flex gap-3 rounded-[12px] border px-4 py-3.5 ${t.box}`}>
+    <div role={role} className={`flex gap-3 rounded-[16px] border px-4 py-3.5 ${t.box}`}>
       <Icon {...ICON} className={`mt-px shrink-0 ${t.icon}`} />
       <div className="min-w-0 flex-1 text-body text-label">
         {title && <div className="font-semibold">{title}</div>}

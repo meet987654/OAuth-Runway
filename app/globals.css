@@ -52,7 +52,7 @@
   --sys-purple-bg: rgb(175 82 222 / 0.12);
 
   --sys-shadow-window: 0 0 0 1px rgb(28 25 20 / 0.06), 0 24px 64px -24px rgb(28 25 20 / 0.18);
-  --sys-shadow-card: 0 1px 0 rgb(28 25 20 / 0.03);
+  --sys-shadow-card: 0 1px 2px rgb(28 25 20 / 0.04), 0 10px 28px -18px rgb(28 25 20 / 0.12);
   --sys-shadow-control: 0 1px 1px rgb(28 25 20 / 0.08), 0 0 0 1px rgb(28 25 20 / 0.04);
   --sys-shadow-pop: 0 0 0 1px rgb(28 25 20 / 0.08), 0 8px 20px rgb(28 25 20 / 0.08), 0 24px 48px -12px rgb(28 25 20 / 0.16);
 
@@ -277,3 +277,4 @@ details.expand[open] .expand-chevron {
     transition-delay: 0s !important;
   }
 }
+

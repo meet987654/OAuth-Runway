@@ -19,7 +19,7 @@ export function Segmented<T extends string>({ segments, value, onChange, label, 
     <div
       role="tablist"
       aria-label={label}
-      className={`${full ? "flex w-full items-stretch" : "inline-flex"} rounded-[10px] bg-fill-2 p-[3px]`}
+      className={`${full ? "flex w-full items-stretch" : "inline-flex"} ${size === "lg" ? "rounded-[14px]" : "rounded-full"} bg-fill-2 p-[3px]`}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); move(1); }
         if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); move(-1); }
@@ -38,7 +38,7 @@ export function Segmented<T extends string>({ segments, value, onChange, label, 
             aria-label={s.ariaLabel}
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(s.value)}
-            className={`min-w-0 flex-1 rounded-[8px] transition duration-150 ease-out ${size === "lg" ? "flex flex-col justify-start px-4 py-2.5 text-left" : "h-7 px-3 text-[13px] font-medium"} ${on ? "bg-card text-label shadow-control" : "text-label-2 hover:text-label"}`}
+            className={`min-w-0 flex-1 ${size === "lg" ? "rounded-[11px]" : "rounded-full"} transition duration-150 ease-out ${size === "lg" ? "flex flex-col justify-start px-4 py-2.5 text-left" : "h-7 px-3 text-[13px] font-medium"} ${on ? "bg-card text-label shadow-control" : "text-label-2 hover:text-label"}`}
           >
             {s.label}
           </button>

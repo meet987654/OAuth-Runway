@@ -7,7 +7,7 @@ import type { FinalEvent } from "@/lib/ui/result";
 import { resultHeadline } from "@/lib/ui/result";
 import { streamRun } from "@/lib/ui/sse";
 import { applyEvent, closeOut, initialItems, seconds, type Item } from "@/lib/ui/steps";
-import { Banner, ButtonLink, Card, Dither, GradeBadge, ICON } from "./ui";
+import { Banner, ButtonLink, Card, Chip, Dither, GradeBadge, ICON, PAGE_TITLE } from "./ui";
 
 const STATUS: Record<Item["status"], { icon: ReactNode; text: string }> = {
   pending: { icon: <Circle {...ICON} className="text-label-3" />, text: "Waiting" },
@@ -57,16 +57,16 @@ export function LiveRun({ query }: { query: string }) {
     <div>
       {/* Wave art moves while the agent works and settles when it finishes. */}
       <div className="ticks mb-6 p-1.5">
-        <div className="relative h-28 overflow-hidden rounded-[14px] border border-hairline bg-card shadow-card">
+        <div className="relative h-28 overflow-hidden rounded-[20px] border border-hairline bg-card shadow-card">
           <Dither variant="wave" animate={!final} cell={3} tone={final ? "quiet" : "accent"} className="absolute inset-0" />
           <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3 py-2.5">
-            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{!final ? "Agent running" : "slug" in final ? "Run complete" : "busy" in final ? "Nothing run" : "Stopped"}</span>
-            <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 tabular-nums backdrop-blur" aria-live="off">{final ? `finished in ${total} s` : `t+${total} s`}</span>
+            <span className="rounded-full bg-card/85 px-2.5 py-0.5 font-mono text-[11px] text-label-2 shadow-card backdrop-blur">{!final ? "Agent running" : "slug" in final ? "Run complete" : "busy" in final ? "Nothing run" : "Stopped"}</span>
+            <span className="rounded-full bg-card/85 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-label-2 shadow-card backdrop-blur" aria-live="off">{final ? `finished in ${total} s` : `t+${total} s`}</span>
           </div>
         </div>
       </div>
-      <div className="eyebrow">Live lookup</div>
-      <h1 className="mt-2 min-w-0 text-h1 font-semibold text-label [overflow-wrap:anywhere]">“{query}”</h1>
+      <Chip>Live lookup</Chip>
+      <h1 className={`mt-4 min-w-0 [overflow-wrap:anywhere] ${PAGE_TITLE}`}>“{query}”</h1>
       <p className="mt-2 text-body text-label-2">
         The agent reads only official pages, probes OAuth endpoints with a dummy client, and never logs in or submits anything.
       </p>

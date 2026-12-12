@@ -13,3 +13,4 @@ export { Footer } from "./Footer";
 export { LogoMark } from "./Logo";
 export { AppLogo, Avatar, glyphUrl } from "./AppLogo";
 export { Dither, seedOf, type DitherVariant } from "./Dither";
+export { Chip, PageTitle, SectionHead, SkyBand, PAGE_TITLE, SECTION_TITLE } from "./Section";

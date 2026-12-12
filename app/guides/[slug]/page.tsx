@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AtAGlance, ScopePicker, ScopeProvider } from "@/app/_components/GradePanel";
 import { CopyButton } from "@/app/_components/CopyButton";
 import { Recheck } from "@/app/_components/Recheck";
-import { AppLogo, Badge, Banner, ButtonLink, Card, Dither, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp } from "@/app/_components/ui";
+import { AppLogo, Badge, Banner, ButtonLink, Card, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp, PAGE_TITLE, SECTION_TITLE, SkyBand } from "@/app/_components/ui";
 import { findGuide, libraryGuides, recentGenerated } from "@/lib/guides";
 import type { Evidence, Guide } from "@/lib/schema";
 import { composioSteps, evidenceCounts, fmtHours, fmtWait, guideState, hasScopeTiers, ledger, stateLabel, WHO } from "@/lib/ui/view";
@@ -76,20 +76,19 @@ export default async function GuidePage({ params, searchParams }: Props) {
         <div className="mx-auto max-w-[960px] space-y-10">
           <ScopeProvider guide={g}>
             {/* Header card: name, meta, actions; grade and the two clocks. */}
-            <Card id="overview" className="scroll-mt-24 overflow-hidden">
+            <Card id="overview" className="scroll-mt-24 overflow-hidden rounded-[24px] shadow-window">
               {/* Per-app dither banner: the same slug always draws the same field. */}
-              <div className="relative h-28 border-b border-separator bg-fill sm:h-32">
-                <Dither variant="field" seed={slug} cell={3} className="absolute inset-0 opacity-80" />
+              <SkyBand className="h-28 border-b border-separator sm:h-32">
                 <div className="absolute inset-x-0 top-0 flex items-center justify-between px-5 py-3 sm:px-6">
-                  <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">{found.source === "library" ? "Library" : "Agent run"} / {slug}</span>
-                  {found.version && <span className="eyebrow rounded-[6px] bg-card/85 px-2 py-1 backdrop-blur">v{found.version}</span>}
+                  <span className="rounded-full bg-card/85 px-2.5 py-0.5 font-mono text-[11px] text-label-2 shadow-card backdrop-blur">{found.source === "library" ? "Library" : "Agent run"} / {slug}</span>
+                  {found.version && <span className="rounded-full bg-card/85 px-2.5 py-0.5 font-mono text-[11px] text-label-2 shadow-card backdrop-blur">v{found.version}</span>}
                 </div>
-              </div>
+              </SkyBand>
               <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-5 sm:px-6">
                 <div className="flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-end sm:gap-4">
                   <span className="-mt-9 inline-flex shrink-0 rounded-[20px] border-4 border-card shadow-pop"><AppLogo slug={slug} homepage={g.homepage} size={72} /></span>
                   <div className="min-w-0 sm:pt-4">
-                    <h1 className="text-h1 font-semibold text-label">{g.app_name}</h1>
+                    <h1 className={PAGE_TITLE}>{g.app_name}</h1>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-label-2">
                       {managed ? <Badge tone="green">Managed OAuth available</Badge> : <Badge>Bring your own app</Badge>}
                       <a className={`font-mono ${linkCls}`} href={g.homepage}>{host(g.homepage)}</a>
@@ -330,11 +329,11 @@ export default async function GuidePage({ params, searchParams }: Props) {
 
           {/* Evidence ledger (collapsible) */}
           <section id="ledger" aria-labelledby="ledger-title" className="scroll-mt-24">
-            <details className="expand group rounded-[12px] border border-hairline bg-card shadow-card">
-              <summary className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-[12px] px-4 py-3 transition duration-150 ease-out hover:bg-fill">
+            <details className="expand group rounded-[16px] border border-hairline bg-card shadow-card">
+              <summary className="flex cursor-pointer select-none items-center justify-between gap-3 rounded-[16px] px-4 py-3 transition duration-150 ease-out hover:bg-fill">
                 <span className="flex items-center gap-2">
                   <ChevronRight {...ICON} className="expand-chevron text-label-2 transition-transform duration-200 ease-out" />
-                  <h2 id="ledger-title" className="text-h3 font-semibold text-label">Evidence ledger</h2>
+                  <h2 id="ledger-title" className={SECTION_TITLE}>Evidence ledger</h2>
                 </span>
                 <span className="text-caption text-label-2">{counts.total} claims, each with its tag, source and verify status</span>
               </summary>

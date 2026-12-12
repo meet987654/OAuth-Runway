@@ -33,7 +33,7 @@ export function SearchField({ size = "sm", autoFocus = false, defaultValue }: { 
         className={`w-full text-label outline-none transition duration-150 ease-out placeholder:text-label-3 ${
           lg
             ? "h-11 rounded-full bg-transparent pl-11 pr-32 text-h3 focus-visible:outline-none"
-            : "h-8 rounded-[8px] border border-hairline bg-fill pl-8 pr-2.5 text-body focus-visible:border-accent focus-visible:bg-card focus-visible:outline-[3px] focus-visible:outline-offset-0"
+            : "h-8 rounded-full border border-hairline bg-fill pl-8 pr-2.5 text-body focus-visible:border-accent focus-visible:bg-card focus-visible:outline-[3px] focus-visible:outline-offset-0"
         }`}
       />
       {lg && (
@@ -80,7 +80,7 @@ export function Toolbar() {
                 href={n.href}
                 aria-current={on ? "page" : undefined}
                 aria-label={n.label}
-                className={`relative inline-flex h-8 items-center gap-1.5 rounded-[8px] px-2.5 text-body font-medium transition duration-150 ease-out ${on ? "text-label" : "text-label-2 hover:bg-fill hover:text-label"}`}
+                className={`relative inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-body font-medium transition duration-150 ease-out ${on ? "text-label" : "text-label-2 hover:bg-fill hover:text-label"}`}
               >
                 <Icon {...ICON} className="min-[480px]:hidden" />
                 <span className="hidden min-[480px]:inline">{n.label}</span>
