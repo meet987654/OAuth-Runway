@@ -1,8 +1,9 @@
 /** Finder-style sidebar on the guide page: library apps, generated guides, and this page's sections. Hidden under 900px. */
 import Link from "next/link";
+import { AppLogo } from "./AppLogo";
 import { GradeBadge } from "./Badge";
 
-export type SidebarApp = { slug: string; name: string; grade?: string; range?: { min: string; max: string } };
+export type SidebarApp = { slug: string; name: string; homepage?: string; grade?: string; range?: { min: string; max: string } };
 
 function Heading({ children }: { children: string }) {
   return <h2 className="eyebrow px-2 pb-1.5">{children}</h2>;
@@ -17,8 +18,9 @@ function AppItem({ a, current }: { a: SidebarApp; current: boolean }) {
         className={`relative flex h-8 items-center gap-2 rounded-[8px] px-2 text-[13px] transition duration-150 ease-out ${current ? "bg-card font-medium text-label shadow-control" : "text-label-2 hover:bg-fill hover:text-label"}`}
       >
         {current && <span aria-hidden className="absolute -left-2.5 top-1.5 bottom-1.5 w-[2px] rounded-full bg-accent" />}
+        <AppLogo slug={a.slug} homepage={a.homepage} size={18} />
+        <span className="min-w-0 flex-1 truncate">{a.name}</span>
         <GradeBadge size="sm" grade={a.grade} range={a.range} />
-        <span className="min-w-0 truncate">{a.name}</span>
       </Link>
     </li>
   );

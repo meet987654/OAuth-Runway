@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { AtAGlance, ScopePicker, ScopeProvider } from "@/app/_components/GradePanel";
 import { CopyButton } from "@/app/_components/CopyButton";
 import { Recheck } from "@/app/_components/Recheck";
-import { Badge, Banner, ButtonLink, Card, Dither, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp } from "@/app/_components/ui";
+import { AppLogo, Badge, Banner, ButtonLink, Card, Dither, Empty, EvidencePill, FieldRow, Group, ICON, Rows, Sidebar, Table, type SidebarApp } from "@/app/_components/ui";
 import { findGuide, libraryGuides, recentGenerated } from "@/lib/guides";
 import type { Evidence, Guide } from "@/lib/schema";
 import { composioSteps, evidenceCounts, fmtHours, fmtWait, guideState, hasScopeTiers, ledger, stateLabel, WHO } from "@/lib/ui/view";
@@ -31,7 +31,7 @@ const yn = (b: boolean | null) => (b === null ? "Unknown" : b ? "Yes" : "No");
 
 const toSidebar = (g: Guide, slug = g.slug): SidebarApp => {
   const s = guideState(g);
-  return { slug, name: g.app_name, grade: s.kind === "grade" ? s.grade.grade : undefined, range: s.kind === "range" ? s.range : undefined };
+  return { slug, name: g.app_name, homepage: g.homepage, grade: s.kind === "grade" ? s.grade.grade : undefined, range: s.kind === "range" ? s.range : undefined };
 };
 
 const linkCls = "text-link hover:underline";
@@ -87,7 +87,7 @@ export default async function GuidePage({ params, searchParams }: Props) {
               </div>
               <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-5 sm:px-6">
                 <div className="flex min-w-0 flex-col items-start gap-3 sm:flex-row sm:items-end sm:gap-4">
-                  <span aria-hidden className="-mt-9 inline-flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-[16px] border-4 border-card bg-ink text-[30px] font-semibold tracking-[-0.04em] text-on-ink shadow-pop">{g.app_name[0]}</span>
+                  <span className="-mt-9 inline-flex shrink-0 rounded-[20px] border-4 border-card shadow-pop"><AppLogo slug={slug} homepage={g.homepage} size={72} /></span>
                   <div className="min-w-0 sm:pt-4">
                     <h1 className="text-h1 font-semibold text-label">{g.app_name}</h1>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-label-2">

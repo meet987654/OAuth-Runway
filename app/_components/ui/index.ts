@@ -11,4 +11,5 @@ export { Toggle } from "./Toggle";
 export { SearchField, Toolbar } from "./Toolbar";
 export { Footer } from "./Footer";
 export { LogoMark } from "./Logo";
+export { AppLogo, Avatar, glyphUrl } from "./AppLogo";
 export { Dither, seedOf, type DitherVariant } from "./Dither";

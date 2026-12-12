@@ -1,8 +1,8 @@
-import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, FileCheck2, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { Preview } from "@/app/_components/Preview";
 import { SceneBack, SceneFront } from "@/app/_components/RunwayScene";
-import { Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
+import { AppLogo, Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { guideState } from "@/lib/ui/view";
 
@@ -61,7 +61,8 @@ export default async function Home() {
           <ul className="mx-auto mt-4 flex max-w-[900px] flex-wrap items-center justify-center gap-x-10 gap-y-3">
             {library.map((g) => (
               <li key={g.slug}>
-                <Link href={`/guides/${g.slug}`} className="text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.25)] transition duration-150 ease-out hover:opacity-80">
+                <Link href={`/guides/${g.slug}`} className="inline-flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.25)] transition duration-150 ease-out hover:opacity-80">
+                  <AppLogo slug={g.slug} homepage={g.homepage} size={28} className="shadow-pop ring-0" />
                   {g.app_name.replace(/ \(.*\)$/, "")}
                 </Link>
               </li>
@@ -98,7 +99,10 @@ export default async function Home() {
                   <p className="mt-3 max-w-[44ch] text-body opacity-75">{h.text}</p>
                 </div>
                 <div className="flex items-center justify-between gap-3 px-3 py-3 text-caption">
-                  <span className="inline-flex items-center gap-2 text-label-2"><FileCheck2 {...ICON} />{library.length} library guides, every field cited</span>
+                  <span className="inline-flex items-center gap-2.5 text-label-2">
+                    <span className="flex -space-x-1.5">{library.map((g) => <AppLogo key={g.slug} slug={g.slug} homepage={g.homepage} size={22} className="ring-2 ring-card" />)}</span>
+                    {library.length} library guides, every field cited
+                  </span>
                   <Link href="/report" className="inline-flex items-center gap-1 font-medium text-label hover:text-link">Learn more <ArrowRight size={14} strokeWidth={1.75} aria-hidden /></Link>
                 </div>
               </li>
@@ -155,6 +159,7 @@ export default async function Home() {
                     <Dither variant="field" seed={g.slug} cell={3} tone="quiet" className="pointer-events-none absolute inset-x-0 top-0 h-16 opacity-30 [mask-image:linear-gradient(to_bottom,#000,transparent)] transition-opacity duration-200 group-hover:opacity-60" />
                     <div className="relative flex items-start justify-between gap-3">
                       <div className="min-w-0">
+                        <AppLogo slug={g.slug} homepage={g.homepage} size={36} className="mb-3 shadow-card" />
                         <div className="text-h3 font-semibold text-label">{g.app_name}</div>
                         <p className="mt-1.5 line-clamp-2 min-h-[32px] text-caption text-label-2">{r?.reason}</p>
                       </div>
@@ -191,7 +196,7 @@ export default async function Home() {
                   return (
                     <li key={slug}>
                       <Link href={`/guides/${slug}`} className="flex items-center gap-3 px-4 py-3 transition duration-150 ease-out first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-fill">
-                        <GradeBadge size="sm" grade={s.kind === "grade" ? s.grade.grade : undefined} range={s.kind === "range" ? s.range : undefined} />
+                        <AppLogo slug={slug} homepage={g.homepage} size={28} />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span className="truncate font-medium text-label">{g.app_name}</span>
@@ -201,6 +206,7 @@ export default async function Home() {
                             {s.kind === "grade" ? s.grade.reason : s.kind === "range" ? s.range.label : s.message}
                           </div>
                         </div>
+                        <GradeBadge size="sm" grade={s.kind === "grade" ? s.grade.grade : undefined} range={s.kind === "range" ? s.range : undefined} />
                         <time dateTime={new Date(created_at).toISOString()} className="hidden shrink-0 font-mono text-caption text-label-3 min-[420px]:block">
                           {new Date(created_at).toISOString().slice(0, 10)}
                         </time>

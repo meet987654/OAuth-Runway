@@ -5,7 +5,7 @@
 import { Search } from "lucide-react";
 import type { Guide } from "@/lib/schema";
 import { guideState } from "@/lib/ui/view";
-import { Badge, GradeBadge, LogoMark } from "./ui";
+import { AppLogo, Avatar, Badge, GradeBadge, LogoMark } from "./ui";
 
 export function Preview({ apps, focus }: { apps: Guide[]; focus: Guide }) {
   const s = guideState(focus);
@@ -20,6 +20,10 @@ export function Preview({ apps, focus }: { apps: Guide[]; focus: Guide }) {
         </span>
         <span className="ml-auto text-caption text-label-2">Library</span>
         <span className="text-caption text-label-3">Report</span>
+        <span className="ml-2 hidden items-center gap-2 border-l border-separator pl-3 sm:flex">
+          <Avatar seed="Felix" size={24} />
+          <span className="text-caption text-label-2">You</span>
+        </span>
       </div>
       <div className="grid sm:grid-cols-[190px_1fr]">
         <ul className="hidden space-y-0.5 border-r border-separator p-2 sm:block">
@@ -28,18 +32,22 @@ export function Preview({ apps, focus }: { apps: Guide[]; focus: Guide }) {
             const gs = guideState(g);
             return (
               <li key={g.slug} className={`flex items-center gap-2 rounded-[7px] px-2 py-1.5 text-caption ${g.slug === focus.slug ? "bg-fill-2 text-label" : "text-label-2"}`}>
+                <AppLogo slug={g.slug} homepage={g.homepage} size={18} />
+                <span className="min-w-0 flex-1 truncate">{g.app_name}</span>
                 <GradeBadge size="sm" grade={gs.kind === "grade" ? gs.grade.grade : undefined} range={gs.kind === "range" ? gs.range : undefined} />
-                <span className="truncate">{g.app_name}</span>
               </li>
             );
           })}
         </ul>
         <div className="p-5">
           <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-start gap-3">
+              <AppLogo slug={focus.slug} homepage={focus.homepage} size={44} className="shadow-card" />
+              <div className="min-w-0">
               <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-label-3">Guide</div>
               <div className="mt-1 text-[22px] font-semibold leading-[28px] tracking-[-0.025em] text-label">{focus.app_name}</div>
               {r && <p className="mt-1 line-clamp-2 max-w-[52ch] text-caption text-label-2">{r.reason}</p>}
+              </div>
             </div>
             <GradeBadge grade={r?.grade} />
           </div>
