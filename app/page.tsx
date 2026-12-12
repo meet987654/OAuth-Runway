@@ -30,14 +30,14 @@ export default async function Home() {
     <main id="main">
       {/* Hero: sky, the headline and search (a GET form: works without JavaScript), then the product rising from
           behind the hills, with the runway running up through them. */}
-      <section className="relative -mt-14 h-[1040px] overflow-hidden pt-14 sm:h-[1080px]">
+      <section className="scheme-light relative -mt-14 h-[1040px] overflow-hidden bg-window pt-14 sm:h-[1080px]">
         <SceneBack className="absolute inset-0 h-full w-full" />
         <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-4 pt-10 text-center sm:px-8 sm:pt-12">
           <p className="inline-flex items-center gap-2 rounded-full bg-card/85 p-1 pr-3 text-caption text-label-2 shadow-card ring-1 ring-hairline backdrop-blur">
             <span className="rounded-full bg-ink px-2.5 py-0.5 font-medium text-on-ink">For AI agents</span>
             <span className="font-mono text-[11px] tracking-[0.02em]">OAuth readiness, with evidence</span>
           </p>
-          <h1 className="mt-6 font-serif text-[clamp(46px,7vw,84px)] font-normal leading-[0.95] tracking-[-0.02em] text-label">
+          <h1 className="mt-6 font-serif text-[clamp(46px,7vw,84px)] font-normal leading-[1] tracking-[-0.035em] text-label">
             Know the runway.<br />Then build.
           </h1>
           <p className="mt-5 max-w-[44ch] text-[16px] leading-[24px] text-label-2">
@@ -77,7 +77,7 @@ export default async function Home() {
           <span className="grid h-5 w-5 place-items-center rounded-full bg-ink text-on-ink"><Plane size={11} strokeWidth={2} aria-hidden /></span>
           Built for teams shipping agent integrations
         </p>
-        <h2 id="how-title" className="mx-auto mt-5 max-w-[20ch] font-serif text-[clamp(34px,4.6vw,54px)] font-normal leading-[1.04] tracking-[-0.015em] text-label">
+        <h2 id="how-title" className="mx-auto mt-5 max-w-[20ch] font-serif text-[clamp(34px,4.6vw,54px)] font-normal leading-[1.08] tracking-[-0.03em] text-label">
           Runway turns scattered OAuth docs into <span className="text-label-3">cited</span> answers
         </h2>
         <nav aria-label="Steps" className="mt-7 inline-flex flex-wrap justify-center gap-1 rounded-[12px] border border-hairline bg-card p-1 shadow-card">

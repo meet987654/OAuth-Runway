@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Instrument_Sans, Instrument_Serif, JetBrains_Mono } from "next/font/google";
+import { Hedvig_Letters_Serif, Instrument_Sans, JetBrains_Mono } from "next/font/google";
 import { Footer, Toolbar } from "@/app/_components/ui";
 import "./globals.css";
 
 // Instrument Sans (Google Fonts, OFL): a crisp grotesque with real character at display sizes. JetBrains Mono for code and labels.
 const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-instrument", display: "swap" });
-// Instrument Serif: display headlines on the landing page only.
-const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", variable: "--font-instrument-serif", display: "swap" });
+// Hedvig Letters Serif (optical sizes 12–24): display headlines on the landing page.
+const serif = Hedvig_Letters_Serif({ subsets: ["latin"], axes: ["opsz"], variable: "--font-hedvig", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata: Metadata = {

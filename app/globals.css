@@ -7,7 +7,8 @@
  * Text colours are chosen for WCAG AA (4.5:1) on their own backgrounds: the bright signal orange is used for
  * fills, rings and art; links use a deeper shade of it.
  */
-:root {
+:root,
+.scheme-light {
   color-scheme: light dark;
 
   --sys-backdrop: #efede8;
@@ -56,27 +57,6 @@
   --sys-shadow-control: 0 1px 1px rgb(28 25 20 / 0.08), 0 0 0 1px rgb(28 25 20 / 0.04);
   --sys-shadow-pop: 0 0 0 1px rgb(28 25 20 / 0.08), 0 8px 20px rgb(28 25 20 / 0.08), 0 24px 48px -12px rgb(28 25 20 / 0.16);
 
-  /* Landing landscape (app/_components/RunwayScene.tsx): a clear day. */
-  --scene-sky-1: #7fb6e0;
-  --scene-sky-2: #bcd9ec;
-  --scene-sky-3: #eef0e6;
-  --scene-sun: #fff4d6;
-  --scene-cloud: #ffffff;
-  --scene-mtn-1: #8ea6ba;
-  --scene-mtn-2: #d5e0e3;
-  --scene-h1-1: #b9cf6c;
-  --scene-h1-2: #8fae42;
-  --scene-h2-1: #a3c44a;
-  --scene-h2-2: #6a952c;
-  --scene-h3-1: #8db83a;
-  --scene-h3-2: #4f7d22;
-  --scene-h4-1: #6f9e2c;
-  --scene-h4-2: #3d6419;
-  --scene-crest: #f2f7c8;
-  --scene-road-far: #b7bcae;
-  --scene-road-near: #55595a;
-  --scene-paint: #fbfaf5;
-  --scene-light: #ff5a1f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -127,27 +107,12 @@
     --sys-shadow-control: 0 1px 1px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 250 240 / 0.06);
     --sys-shadow-pop: 0 0 0 1px rgb(255 250 240 / 0.1), 0 8px 20px rgb(0 0 0 / 0.35), 0 24px 48px -12px rgb(0 0 0 / 0.6);
 
-    --scene-sky-1: #0b1424;
-    --scene-sky-2: #243150;
-    --scene-sky-3: #b0623b;
-    --scene-sun: #ff8a4c;
-    --scene-cloud: #4a5574;
-    --scene-mtn-1: #2a3550;
-    --scene-mtn-2: #5b4b55;
-    --scene-h1-1: #34462a;
-    --scene-h1-2: #223318;
-    --scene-h2-1: #2c4322;
-    --scene-h2-2: #182a12;
-    --scene-h3-1: #253d1c;
-    --scene-h3-2: #12220d;
-    --scene-h4-1: #1c3216;
-    --scene-h4-2: #0c1809;
-    --scene-crest: #c98a55;
-    --scene-road-far: #6d5a55;
-    --scene-road-near: #1d1f21;
-    --scene-paint: #e9e4d8;
-    --scene-light: #ff7a3c;
   }
+}
+
+/* Always light, whatever the system setting: the landing hero sits on a daylight photo. */
+.scheme-light {
+  color-scheme: light;
 }
 
 @theme inline {
@@ -188,7 +153,7 @@
   --color-purple-bg: var(--sys-purple-bg);
 
   --font-sans: var(--font-instrument), "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-instrument-serif), "Instrument Serif", ui-serif, Georgia, serif;
+  --font-serif: var(--font-hedvig), "Hedvig Letters Serif", ui-serif, Georgia, serif;
   --font-mono: var(--font-jetbrains), "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
   /* Type scale: 11 caption, 14 body, 16 / 22 / 34 headings, display for the landing hero. Weights 400/500/600 only. */
