@@ -83,7 +83,7 @@ export default async function Home() {
       {/* The grade scale as a runway, full width, playing step by step. */}
       <div className="mt-16"><GradeRunway apps={graded} /></div>
 
-      <div className="mx-auto max-w-[1200px] space-y-16 px-4 pb-16 pt-20 sm:px-8">
+      <div className="mx-auto max-w-[1200px] space-y-16 px-4 pb-16 pt-4 sm:px-8">
         <Group id="library" index="Library" title="Ready to read" caption="Library guides, AI-assisted check">
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {library.map((g) => {

@@ -266,6 +266,16 @@ details.expand[open] .expand-chevron {
   transform: rotate(90deg);
 }
 
+/* Cloud shadows drifting over the grade runway's fields: slow, so it reads as weather, not motion design. */
+@keyframes cloud-drift {
+  from { transform: translate3d(-60vw, 0, 0); }
+  to { transform: translate3d(160vw, 0, 0); }
+}
+.cloud-shadow {
+  animation: cloud-drift var(--drift, 140s) linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
