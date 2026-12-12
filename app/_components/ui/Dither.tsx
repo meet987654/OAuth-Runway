@@ -25,30 +25,79 @@ export function seedOf(s: string): number {
   return ((h >>> 0) % 10000) / 10000;
 }
 
-type Field = (u: number, v: number, t: number, aspect: number, seed: number) => number;
+/** Brightness 0..1 at (u, v) in 0..1. `aspect` is width / height; `px` is one dither pixel in v units. */
+type Field = (u: number, v: number, t: number, aspect: number, seed: number, px: number) => number;
 
-/** A runway seen from the approach: a glowing horizon, edge lights converging on it, centre dashes rushing past. */
-const runway: Field = (u, v, t, aspect) => {
-  const h = 0.46;
+const smooth = (e0: number, e1: number, x: number) => {
+  const k = clamp((x - e0) / (e1 - e0));
+  return k * k * (3 - 2 * k);
+};
+const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/*
+ * The runway: the wait before takeoff. Seen from the threshold at dusk, the runway runs to the horizon where the
+ * sun sits; markings and edge lights roll towards the viewer. All tones are continuous (soft edges, haze, gradients)
+ * so the Bayer matrix renders them as real halftone rather than hard blobs.
+ */
+const RW = { h: 0.42, w: 0.55, speed: 1.4, light: 0.9 } as const;
+const ground = (v: number) => (v - RW.h) / (1 - RW.h); // 0 at the horizon, 1 at the bottom edge
+
+const runway: Field = (u, v, t, aspect, _s, px) => {
   const x = (u - 0.5) * aspect;
-  if (v < h) {
-    const sky = Math.pow(clamp(1 - (h - v) / h), 2.6) * 0.62;
-    const dx = x, dy = (v - h) * 1.5;
-    const sun = Math.exp(-(dx * dx + dy * dy) / 0.012) * 0.75;
-    const bands = (fract(v * 18) < 0.5 ? 0.04 : 0) * clamp(1 - (h - v) * 3);
-    return clamp(sky + sun + bands);
+  if (v < RW.h) {
+    const up = (RW.h - v) / RW.h; // 0 at the horizon, 1 at the top
+    const sky = 0.95 - 0.4 * Math.pow(up, 0.85);
+    const glow = Math.exp(-(x * x) / 0.25 - (up * up) / 0.03) * 0.3;
+    const c = Math.sin(x * 2.6 + up * 16 + t * 0.12) * Math.sin(x * 1.1 - t * 0.08 + up * 6);
+    const streaks = smooth(0.35, 0.95, c) * 0.14 * smooth(0.12, 0.3, up) * (1 - smooth(0.75, 1, up));
+    return clamp(sky + glow - streaks);
   }
-  const z = (v - h) / (1 - h); // 0 at the horizon, 1 at the bottom edge
-  const lat = x / (z + 0.015); // lateral position on the ground plane
-  const depth = 1 / (z + 0.04) + t * 2.2; // distance along the runway, moving towards the viewer
-  const haze = Math.pow(1 - z, 6) * 0.55;
-  const a = Math.abs(lat);
-  let b = 0.04 + haze;
-  if (a < 0.62) b = 0.13 + haze * 0.7; // tarmac
-  if (Math.abs(a - 0.62) < 0.012 / (z + 0.015)) b = 0.82; // edge lines, a constant width on screen
-  if (a < 0.03 && fract(depth * 0.9) < 0.45) b = 0.9; // centre dashes
-  if (Math.abs(a - 0.78) < 0.05 && fract(depth * 1.6) < 0.2) b = 1; // edge lights
-  return clamp(b);
+  const z = ground(v), zz = z + 0.02;
+  const lat = x / zz, a = Math.abs(lat);
+  const depth = 1 / zz + t * RW.speed;
+  const haze = 1 - smooth(0, 0.4, z);
+  const lw = (1.1 * px) / zz; // about one dither pixel, at any distance
+  // Fields either side: soft, uneven light so flat areas never show as a regular dot lattice.
+  const field = 0.2 + 0.09 * Math.sin(lat * 0.9 + Math.sin(depth * 0.5) * 0.8) + 0.05 * Math.sin(depth * 1.7 + lat * 0.4);
+  const asphalt = 0.015 + 0.05 * (1 - smooth(0.2, 1, z)) + 0.03 * Math.sin(lat * 3.1 + depth * 0.3);
+  const inside = 1 - smooth(RW.w - lw, RW.w + lw, a);
+  let b = mix(field, asphalt, inside);
+  // Edge stripes.
+  b = Math.max(b, Math.exp(-(((a - (RW.w - 0.05)) / lw) ** 2)) * 0.95);
+  // Centre-line dashes.
+  const cw = Math.max(lw * 1.2, 0.018);
+  const dash = smooth(0.0, 0.05, fract(depth * 0.7)) * (1 - smooth(0.4, 0.45, fract(depth * 0.7)));
+  b = Math.max(b, (1 - smooth(cw * 0.6, cw * 1.5, a)) * dash * 0.95);
+  // Touchdown-zone bars: three a side, every so often.
+  const tz = smooth(0, 0.02, fract(depth * 0.22)) * (1 - smooth(0.07, 0.09, fract(depth * 0.22)));
+  const bars = a > 0.16 && a < 0.44 ? 1 - smooth(0.45, 0.6, fract((a - 0.16) * 10.7)) : 0;
+  b = Math.max(b, tz * bars * 0.9);
+  return clamp(mix(b, 0.9, haze * 0.85));
+};
+
+/** Signal-orange parts of the runway: the sun on the horizon and the edge lights. */
+const runwayLights: Field = (u, v, t, aspect, _s, px) => {
+  const x = (u - 0.5) * aspect;
+  // The sun, half set behind the far end of the runway.
+  const r = 0.085, dy = v - RW.h;
+  let o = 0;
+  if (dy < 0) {
+    const d = Math.hypot(x, dy) / r;
+    o = (1 - smooth(0.92, 1.04, d)) * mix(1, 0.55, clamp(-dy / r));
+  }
+  if (v <= RW.h) return o;
+  // Edge lights: the nearest light on this side, at its own distance.
+  const base = 1 / (ground(v) + 0.02);
+  const k = Math.round((base + t * RW.speed) * RW.light - 0.5) + 0.5;
+  const lb = k / RW.light - t * RW.speed;
+  if (lb <= 1) return o;
+  const zl = 1 / lb - 0.02;
+  if (zl < 0 || zl > 1) return o;
+  const vl = RW.h + zl * (1 - RW.h);
+  const xl = Math.sign(x || 1) * (RW.w + 0.07) * (zl + 0.02);
+  const rs = Math.max(px * 1.1, 0.004 + 0.016 * zl);
+  const g = Math.exp(-(((x - xl) ** 2 + (v - vl) ** 2) / (rs * rs)));
+  return Math.max(o, g * smooth(0.02, 0.12, zl) * 1.1);
 };
 
 /** A lit sphere with faint orbit rings; the light slowly circles it. */
@@ -88,7 +137,13 @@ const wave: Field = (u, v, t, aspect) => {
 
 const TONE = { art: "text-art", accent: "text-accent", quiet: "text-label-3" } as const;
 
-const FIELDS: Record<DitherVariant, Field> = { runway, orb, field, wave };
+/** ink: the main field; accent: drawn on top in the signal colour; print: in light mode, ink is shadow, not light. */
+const SCENES: Record<DitherVariant, { ink: Field; accent?: Field; print?: boolean }> = {
+  runway: { ink: runway, accent: runwayLights, print: true },
+  orb: { ink: orb },
+  field: { ink: field },
+  wave: { ink: wave },
+};
 
 export function Dither({
   variant,
@@ -115,16 +170,20 @@ export function Dither({
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const f = FIELDS[variant];
+    const { ink: f, accent: fa, print } = SCENES[variant];
     const s = seedOf(seed || variant);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
     let raf = 0, last = 0, w = 0, h = 0, img: ImageData | null = null, rgb: [number, number, number] = [0, 0, 0];
+    let acc: [number, number, number] = [255, 90, 31], invert = false;
     const t0 = performance.now();
 
     const readColor = () => {
       const m = getComputedStyle(canvas).color.match(/[\d.]+/g);
       rgb = m ? [Number(m[0]), Number(m[1]), Number(m[2])] : [0, 0, 0];
+      const hex = getComputedStyle(document.documentElement).getPropertyValue("--sys-accent").trim().replace("#", "");
+      if (hex.length === 6) acc = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+      invert = !!print && !dark.matches;
     };
     const size = () => {
       const r = canvas.getBoundingClientRect();
@@ -136,13 +195,19 @@ export function Dither({
     };
     const draw = (t: number) => {
       if (!img) return;
-      const d = img.data, aspect = w / h;
+      const d = img.data, aspect = w / h, px = 1 / h;
       for (let y = 0; y < h; y++) {
         const v = (y + 0.5) / h, row = (y & 7) << 3;
         for (let x = 0; x < w; x++) {
-          const on = f((x + 0.5) / w, v, t, aspect, s) > BAYER[row + (x & 7)]!;
+          const u = (x + 0.5) / w, th = BAYER[row + (x & 7)]!;
           const i = (y * w + x) << 2;
-          d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = on ? 255 : 0;
+          if (fa && fa(u, v, t, aspect, s, px) > th) {
+            d[i] = acc[0]; d[i + 1] = acc[1]; d[i + 2] = acc[2]; d[i + 3] = 255;
+            continue;
+          }
+          let b = f(u, v, t, aspect, s, px);
+          if (print) b = invert ? Math.pow(1 - b, 1.15) : Math.pow(b, 1.5) * 0.85; // on dark, dimmer: it is dusk
+          d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = b > th ? 255 : 0;
         }
       }
       ctx.putImageData(img, 0, 0);

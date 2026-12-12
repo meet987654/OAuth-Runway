@@ -1,5 +1,7 @@
-import { ArrowUpRight, ChevronRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, FileCheck2, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
 import Link from "next/link";
+import { Preview } from "@/app/_components/Preview";
+import { SceneBack, SceneFront } from "@/app/_components/RunwayScene";
 import { Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { guideState } from "@/lib/ui/view";
@@ -16,76 +18,105 @@ const SCALE = [
 ] as const;
 
 const HOW = [
-  { n: "01", title: "Resolve", text: "The app name becomes its official domains, docs hosts and console. Unknown apps stop here: nothing is guessed." },
-  { n: "02", title: "Read and probe", text: "Only official pages are read. OAuth endpoints are probed with a dummy client; that is the only tested evidence." },
-  { n: "03", title: "Grade", text: "Deterministic code turns cited fields into A–E and two clocks. The model never writes the grade." },
+  { n: "01", icon: Globe, title: "Resolve", text: "The app name becomes its official domains, docs hosts and console. Unknown apps stop here: nothing is guessed.", points: ["Official domains only", "No guess for unknown apps"] },
+  { n: "02", icon: ScanSearch, title: "Read and probe", text: "Only official pages are read. OAuth endpoints are probed with a dummy client; that is the only tested evidence.", points: [] },
+  { n: "03", icon: Gauge, title: "Grade", text: "Deterministic code turns cited fields into A–E and two clocks. The model never writes the grade.", points: ["A–E from cited fields", "First connection and production"] },
 ] as const;
 
 export default async function Home() {
   const [library, recent] = await Promise.all([libraryGuides(), recentGenerated(24)]);
+  const preview = library.find((g) => g.slug === "gmail") ?? library[0];
   return (
     <main id="main">
-      {/* Hero: the pitch and a Spotlight-style search (a GET form: works without JavaScript), with the runway art. */}
-      <section className="relative overflow-hidden border-b border-hairline">
-        <div aria-hidden className="bg-grid pointer-events-none absolute inset-0" />
-        <div className="relative mx-auto grid max-w-[1200px] items-center gap-12 px-4 pb-16 pt-14 sm:px-8 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-16 lg:pb-24 lg:pt-24">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-hairline bg-card py-1 pl-2 pr-3 text-caption text-label-2 shadow-card">
-              <span aria-hidden className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
-              </span>
-              OAuth readiness for AI agents
-            </p>
-            <h1 className="mt-6 max-w-[14ch] text-display font-semibold text-label">
-              Know the runway before you build.
-            </h1>
-            <p className="mt-6 max-w-[52ch] text-[17px] leading-[26px] text-label-2">
-              Name an app. See how long until your agent&apos;s users can connect it over OAuth, what blocks them, and the evidence behind every claim.
-            </p>
-            <div className="mt-8 max-w-[560px]">
-              <SearchField size="lg" />
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-2">
-              <span className="eyebrow mr-1">Try</span>
-              {library.slice(0, 5).map((g) => (
-                <Link key={g.slug} href={`/guides/${g.slug}`} className="inline-flex h-7 items-center rounded-full border border-hairline bg-card px-3 text-caption font-medium text-label-2 transition duration-150 ease-out hover:border-label-3 hover:text-label">
-                  {g.app_name}
-                </Link>
-              ))}
-            </div>
-            <p className="mt-4 text-caption text-label-3">Library apps open instantly. Anything else runs the agent live, in about 1–2 minutes.</p>
+      {/* Hero: sky, the headline and search (a GET form: works without JavaScript), then the product rising from
+          behind the hills, with the runway running up through them. */}
+      <section className="relative -mt-14 h-[1040px] overflow-hidden pt-14 sm:h-[1080px]">
+        <SceneBack className="absolute inset-0 h-full w-full" />
+        <div className="relative z-10 mx-auto flex max-w-[1200px] flex-col items-center px-4 pt-10 text-center sm:px-8 sm:pt-12">
+          <p className="inline-flex items-center gap-2 rounded-full bg-card/85 p-1 pr-3 text-caption text-label-2 shadow-card ring-1 ring-hairline backdrop-blur">
+            <span className="rounded-full bg-ink px-2.5 py-0.5 font-medium text-on-ink">For AI agents</span>
+            <span className="font-mono text-[11px] tracking-[0.02em]">OAuth readiness, with evidence</span>
+          </p>
+          <h1 className="mt-6 font-serif text-[clamp(46px,7vw,84px)] font-normal leading-[0.95] tracking-[-0.02em] text-label">
+            Know the runway.<br />Then build.
+          </h1>
+          <p className="mt-5 max-w-[44ch] text-[16px] leading-[24px] text-label-2">
+            Name an app. See how long until your agent&apos;s users can connect it, what blocks them, and the source behind every claim.
+          </p>
+          <div className="mt-7 w-full max-w-[500px] text-left">
+            <SearchField size="lg" />
           </div>
+        </div>
 
-          <figure>
-            <div className="ticks p-2">
-            <div className="relative aspect-[5/4] overflow-hidden rounded-[14px] border border-hairline bg-card shadow-window">
-              <Dither variant="runway" animate cell={3} className="absolute inset-0" />
-              <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between p-4">
-                <span className="eyebrow rounded-[6px] bg-card/80 px-2 py-1 backdrop-blur">Fig. 01 / Approach</span>
-                <span className="eyebrow rounded-[6px] bg-card/80 px-2 py-1 backdrop-blur">8×8 Bayer</span>
-              </div>
-            </div>
-            </div>
-            <figcaption className="mt-2 flex items-center justify-between gap-3 px-3">
-              <span className="eyebrow">Time to first connection → time to production</span>
-              <span className="eyebrow text-accent">Live</span>
-            </figcaption>
-          </figure>
+        {preview && (
+          <div className="relative z-10 mx-auto mt-12 w-[min(900px,calc(100%-32px))]">
+            <Preview apps={library} focus={preview} />
+          </div>
+        )}
+
+        <SceneFront className="pointer-events-none absolute inset-0 z-20 h-full w-full" />
+
+        <div className="absolute inset-x-0 bottom-12 z-30 px-4 text-center sm:bottom-14">
+          <p className="text-body text-white/85 [text-shadow:0_1px_8px_rgb(0_0_0/0.25)]">Guides ready for</p>
+          <ul className="mx-auto mt-4 flex max-w-[900px] flex-wrap items-center justify-center gap-x-10 gap-y-3">
+            {library.map((g) => (
+              <li key={g.slug}>
+                <Link href={`/guides/${g.slug}`} className="text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.25)] transition duration-150 ease-out hover:opacity-80">
+                  {g.app_name.replace(/ \(.*\)$/, "")}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
-      {/* How it works + the grade scale */}
-      <section aria-label="How it works" className="border-b border-hairline">
-        <div className="mx-auto grid max-w-[1200px] sm:grid-cols-3">
+      {/* How it works: three steps, the middle one (where the evidence comes from) in ink. */}
+      <section aria-labelledby="how-title" className="mx-auto max-w-[1200px] px-4 pb-8 pt-24 text-center sm:px-8 sm:pt-28">
+        <p className="inline-flex items-center gap-2 rounded-full border border-hairline bg-card py-1 pl-1 pr-3 text-caption text-label-2 shadow-card">
+          <span className="grid h-5 w-5 place-items-center rounded-full bg-ink text-on-ink"><Plane size={11} strokeWidth={2} aria-hidden /></span>
+          Built for teams shipping agent integrations
+        </p>
+        <h2 id="how-title" className="mx-auto mt-5 max-w-[20ch] font-serif text-[clamp(34px,4.6vw,54px)] font-normal leading-[1.04] tracking-[-0.015em] text-label">
+          Runway turns scattered OAuth docs into <span className="text-label-3">cited</span> answers
+        </h2>
+        <nav aria-label="Steps" className="mt-7 inline-flex flex-wrap justify-center gap-1 rounded-[12px] border border-hairline bg-card p-1 shadow-card">
           {HOW.map((h, i) => (
-            <div key={h.n} className={`px-4 py-10 sm:px-8 ${i > 0 ? "border-t border-hairline sm:border-l sm:border-t-0" : ""}`}>
-              <div className="eyebrow text-accent">{h.n}</div>
-              <h2 className="mt-3 text-h3 font-semibold text-label">{h.title}</h2>
-              <p className="mt-2 text-body text-label-2">{h.text}</p>
-            </div>
+            <a key={h.n} href={`#step-${h.n}`} className={`inline-flex h-8 items-center gap-2 rounded-[9px] pl-1 pr-3 text-caption font-medium transition duration-150 ease-out ${i === 1 ? "bg-ink text-on-ink" : "text-label-2 hover:bg-fill hover:text-label"}`}>
+              <span className={`grid h-6 w-6 place-items-center rounded-[7px] ${i === 1 ? "bg-on-ink/15" : "bg-fill-2"}`}><h.icon size={13} strokeWidth={1.75} aria-hidden /></span>
+              {h.title}
+            </a>
           ))}
-        </div>
+        </nav>
+
+        <ol className="mt-10 grid items-start gap-5 text-left lg:grid-cols-[1fr_1.3fr_1fr]">
+          {HOW.map((h, i) =>
+            i === 1 ? (
+              <li key={h.n} id={`step-${h.n}`} className="scroll-mt-24 rounded-[20px] border border-hairline bg-card p-2 shadow-window">
+                <div className="flex min-h-[260px] flex-col rounded-[14px] bg-ink p-7 text-on-ink">
+                  <span className="grid h-11 w-11 place-items-center rounded-full bg-on-ink text-ink shadow-pop"><h.icon size={18} strokeWidth={1.75} aria-hidden /></span>
+                  <h3 className="mt-auto pt-10 text-[24px] font-medium leading-[30px] tracking-[-0.02em]">{h.title}</h3>
+                  <p className="mt-3 max-w-[44ch] text-body opacity-75">{h.text}</p>
+                </div>
+                <div className="flex items-center justify-between gap-3 px-3 py-3 text-caption">
+                  <span className="inline-flex items-center gap-2 text-label-2"><FileCheck2 {...ICON} />{library.length} library guides, every field cited</span>
+                  <Link href="/report" className="inline-flex items-center gap-1 font-medium text-label hover:text-link">Learn more <ArrowRight size={14} strokeWidth={1.75} aria-hidden /></Link>
+                </div>
+              </li>
+            ) : (
+              <li key={h.n} id={`step-${h.n}`} className="flex scroll-mt-24 flex-col rounded-[20px] border border-hairline bg-card p-6 shadow-card lg:mt-6">
+                <span className="grid h-11 w-11 place-items-center rounded-full bg-card text-label shadow-pop ring-1 ring-hairline"><h.icon size={18} strokeWidth={1.75} aria-hidden /></span>
+                <h3 className="mt-8 text-[22px] font-medium leading-[28px] tracking-[-0.02em] text-label">{h.title}</h3>
+                <p className="mt-3 text-body text-label-2">{h.text}</p>
+                <ul className="mt-5 space-y-2">
+                  {h.points.map((p) => (
+                    <li key={p} className="flex items-center gap-2 text-body text-label"><Diamond size={12} strokeWidth={2} aria-hidden className="text-accent" />{p}</li>
+                  ))}
+                </ul>
+                <Link href="/report" className="mt-6 inline-flex items-center gap-1 self-end text-caption font-medium text-label hover:text-link">Learn more <ArrowRight size={14} strokeWidth={1.75} aria-hidden /></Link>
+              </li>
+            ),
+          )}
+        </ol>
       </section>
 
       <div className="mx-auto max-w-[1200px] space-y-16 px-4 py-16 sm:px-8">
