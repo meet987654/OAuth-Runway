@@ -1,5 +1,6 @@
-import { ArrowRight, ArrowUpRight, ChevronRight, Diamond, Gauge, Globe, Plane, ScanSearch } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Plane } from "lucide-react";
 import Link from "next/link";
+import { HowItWorks } from "@/app/_components/HowItWorks";
 import { AppLogo, Badge, Card, Dither, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
 import { guideState } from "@/lib/ui/view";
@@ -15,12 +16,6 @@ const SCALE = [
   { g: "E", label: "Closed", note: "No public OAuth" },
 ] as const;
 
-const HOW = [
-  { n: "01", icon: Globe, title: "Resolve", text: "The app name becomes its official domains, docs hosts and console. Unknown apps stop here: nothing is guessed.", points: ["Official domains only", "No guess for unknown apps"] },
-  { n: "02", icon: ScanSearch, title: "Read and probe", text: "Only official pages are read. OAuth endpoints are probed with a dummy client; that is the only tested evidence.", points: [] },
-  { n: "03", icon: Gauge, title: "Grade", text: "Deterministic code turns cited fields into A–E and two clocks. The model never writes the grade.", points: ["A–E from cited fields", "First connection and production"] },
-] as const;
-
 export default async function Home() {
   const [library, recent] = await Promise.all([libraryGuides(), recentGenerated(24)]);
   return (
@@ -29,16 +24,16 @@ export default async function Home() {
           From sm up the headline and search sit in its sky and the image covers the section, anchored at the bottom
           so the screen and hills always show; on phones the text sits above it on the sky's colour and the image
           follows at its own aspect, so the screen is never cropped. The search is a GET form: works without JS. */}
-      <section className="relative -mt-14 flex flex-col overflow-hidden bg-[#52b9f6] pt-14 sm:block sm:h-[max(880px,60vw)] sm:bg-transparent">
+      <section className="relative -mt-14 flex flex-col overflow-hidden bg-[linear-gradient(to_right,#64bcde,#6dc1e0_25%,#81c9e5_50%,#9cd6e9_75%,#b2e0ee)] pt-14 sm:block sm:h-[max(920px,60vw)] sm:bg-none">
         {/* Phones: blend the flat sky above into the top edge of the image. */}
-        <div aria-hidden className="pointer-events-none relative order-2 -mb-24 h-24 bg-[linear-gradient(#52b9f6,rgb(82_185_246/0))] sm:hidden" style={{ zIndex: 1 }} />
+        <div aria-hidden className="pointer-events-none relative order-2 -mb-24 h-24 bg-[linear-gradient(to_right,#64bcde,#6dc1e0_25%,#81c9e5_50%,#9cd6e9_75%,#b2e0ee)] [mask-image:linear-gradient(#000,transparent)] sm:hidden" style={{ zIndex: 1 }} />
         {/* eslint-disable-next-line @next/next/no-img-element -- a single decorative hero image */}
         <img
           src="/hero/hero.webp"
           alt=""
           aria-hidden
-          width={2560}
-          height={1441}
+          width={3200}
+          height={1801}
           fetchPriority="high"
           className="relative order-2 block w-full sm:absolute sm:inset-0 sm:h-full sm:object-cover sm:object-bottom"
         />
@@ -59,12 +54,14 @@ export default async function Home() {
         </div>
 
         <div className="relative z-30 order-3 bg-[#4f8a1c] px-4 py-6 text-center sm:absolute sm:inset-x-0 sm:bottom-[4%] sm:bg-transparent sm:py-0">
-          <p className="text-body text-white/90 [text-shadow:0_1px_8px_rgb(0_0_0/0.3)]">Guides ready for</p>
-          <ul className="mx-auto mt-4 flex max-w-[900px] flex-wrap items-center justify-center gap-x-10 gap-y-3">
+          <p className="text-body text-white/90 [text-shadow:0_1px_8px_rgb(0_0_0/0.25)]">Guides ready for:</p>
+          <ul className="mx-auto mt-5 flex max-w-[960px] flex-wrap items-center justify-center gap-x-12 gap-y-4">
             {library.map((g) => (
               <li key={g.slug}>
-                <Link href={`/guides/${g.slug}`} className="inline-flex items-center gap-2.5 text-[20px] font-semibold tracking-[-0.03em] text-white [text-shadow:0_1px_10px_rgb(0_0_0/0.3)] transition duration-150 ease-out hover:opacity-80">
-                  <AppLogo slug={g.slug} homepage={g.homepage} size={28} className="shadow-pop ring-0" />
+                {/* White marks (public/logos/white, made from the official icons) with the name, as one wordmark. */}
+                <Link href={`/guides/${g.slug}`} className="inline-flex items-center gap-2 text-[22px] font-semibold tracking-[-0.035em] text-white opacity-95 [filter:drop-shadow(0_1px_6px_rgb(0_0_0/0.18))] transition duration-150 ease-out hover:opacity-100">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- small static white logo */}
+                  <img src={`/logos/white/${g.slug}.png`} alt="" aria-hidden className="h-6 w-auto" />
                   {g.app_name.replace(/ \(.*\)$/, "")}
                 </Link>
               </li>
@@ -73,7 +70,7 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* How it works: three steps, the middle one (where the evidence comes from) in ink. */}
+      {/* How it works: three steps; hover a card or pick it in the bar to bring it forward (app/_components/HowItWorks.tsx). */}
       <section aria-labelledby="how-title" className="mx-auto max-w-[1200px] px-4 pb-8 pt-24 text-center sm:px-8 sm:pt-28">
         <p className="inline-flex items-center gap-2 rounded-full border border-hairline bg-card py-1 pl-1 pr-3 text-caption text-label-2 shadow-card">
           <span className="grid h-5 w-5 place-items-center rounded-full bg-ink text-on-ink"><Plane size={11} strokeWidth={2} aria-hidden /></span>
@@ -82,47 +79,7 @@ export default async function Home() {
         <h2 id="how-title" className="mx-auto mt-5 max-w-[20ch] font-serif text-[clamp(34px,4.6vw,54px)] font-normal leading-[1.08] tracking-[-0.03em] text-label">
           Runway turns scattered OAuth docs into <span className="text-label-3">cited</span> answers
         </h2>
-        <nav aria-label="Steps" className="mt-7 inline-flex flex-wrap justify-center gap-1 rounded-[12px] border border-hairline bg-card p-1 shadow-card">
-          {HOW.map((h, i) => (
-            <a key={h.n} href={`#step-${h.n}`} className={`inline-flex h-8 items-center gap-2 rounded-[9px] pl-1 pr-3 text-caption font-medium transition duration-150 ease-out ${i === 1 ? "bg-ink text-on-ink" : "text-label-2 hover:bg-fill hover:text-label"}`}>
-              <span className={`grid h-6 w-6 place-items-center rounded-[7px] ${i === 1 ? "bg-on-ink/15" : "bg-fill-2"}`}><h.icon size={13} strokeWidth={1.75} aria-hidden /></span>
-              {h.title}
-            </a>
-          ))}
-        </nav>
-
-        <ol className="mt-10 grid items-start gap-5 text-left lg:grid-cols-[1fr_1.3fr_1fr]">
-          {HOW.map((h, i) =>
-            i === 1 ? (
-              <li key={h.n} id={`step-${h.n}`} className="scroll-mt-24 rounded-[20px] border border-hairline bg-card p-2 shadow-window">
-                <div className="flex min-h-[260px] flex-col rounded-[14px] bg-ink p-7 text-on-ink">
-                  <span className="grid h-11 w-11 place-items-center rounded-full bg-on-ink text-ink shadow-pop"><h.icon size={18} strokeWidth={1.75} aria-hidden /></span>
-                  <h3 className="mt-auto pt-10 text-[24px] font-medium leading-[30px] tracking-[-0.02em]">{h.title}</h3>
-                  <p className="mt-3 max-w-[44ch] text-body opacity-75">{h.text}</p>
-                </div>
-                <div className="flex items-center justify-between gap-3 px-3 py-3 text-caption">
-                  <span className="inline-flex items-center gap-2.5 text-label-2">
-                    <span className="flex -space-x-1.5">{library.map((g) => <AppLogo key={g.slug} slug={g.slug} homepage={g.homepage} size={22} className="ring-2 ring-card" />)}</span>
-                    {library.length} library guides, every field cited
-                  </span>
-                  <Link href="/report" className="inline-flex items-center gap-1 font-medium text-label hover:text-link">Learn more <ArrowRight size={14} strokeWidth={1.75} aria-hidden /></Link>
-                </div>
-              </li>
-            ) : (
-              <li key={h.n} id={`step-${h.n}`} className="flex scroll-mt-24 flex-col rounded-[20px] border border-hairline bg-card p-6 shadow-card lg:mt-6">
-                <span className="grid h-11 w-11 place-items-center rounded-full bg-card text-label shadow-pop ring-1 ring-hairline"><h.icon size={18} strokeWidth={1.75} aria-hidden /></span>
-                <h3 className="mt-8 text-[22px] font-medium leading-[28px] tracking-[-0.02em] text-label">{h.title}</h3>
-                <p className="mt-3 text-body text-label-2">{h.text}</p>
-                <ul className="mt-5 space-y-2">
-                  {h.points.map((p) => (
-                    <li key={p} className="flex items-center gap-2 text-body text-label"><Diamond size={12} strokeWidth={2} aria-hidden className="text-accent" />{p}</li>
-                  ))}
-                </ul>
-                <Link href="/report" className="mt-6 inline-flex items-center gap-1 self-end text-caption font-medium text-label hover:text-link">Learn more <ArrowRight size={14} strokeWidth={1.75} aria-hidden /></Link>
-              </li>
-            ),
-          )}
-        </ol>
+        <HowItWorks apps={library.map((g) => ({ slug: g.slug, homepage: g.homepage }))} />
       </section>
 
       <div className="mx-auto max-w-[1200px] space-y-16 px-4 py-16 sm:px-8">
