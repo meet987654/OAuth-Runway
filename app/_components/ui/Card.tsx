@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Eyebrow } from "./Section";
 
 /** A grouped surface: paper card, hairline border, 16px radius (the landing page cards). */
 export function Card({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
@@ -29,13 +30,13 @@ export function FieldRow({ label, children }: { label: ReactNode; children: Reac
 }
 
 /** A section: optional index pill ("02 / Gate"), a serif heading (Hedvig, as on the landing page), caption and actions, then its card. */
-export function Group({ id, title, caption, aside, index, children }: { id?: string; title: string; caption?: ReactNode; aside?: ReactNode; index?: string; children: ReactNode }) {
+export function Group({ id, title, caption, aside, index, sign, children }: { id?: string; title: string; caption?: ReactNode; aside?: ReactNode; index?: string; sign?: string; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={id ? `${id}-title` : undefined} className="scroll-mt-24">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 px-0.5">
         <div className="min-w-0">
-          {index && <div aria-hidden className="mb-3 inline-flex items-center rounded-full border border-hairline bg-card px-2.5 py-0.5 font-mono text-[11px] tracking-[0.02em] text-label-2 shadow-card">{index}</div>}
-          <h2 id={id ? `${id}-title` : undefined} className="font-serif text-[clamp(24px,2.6vw,30px)] font-normal leading-[1.12] tracking-[-0.025em] text-label">{title}</h2>
+          {index && <div aria-hidden className="mb-4"><IndexSign index={index} code={sign} /></div>}
+          <h2 id={id ? `${id}-title` : undefined} className="font-serif text-[clamp(28px,3.2vw,40px)] font-normal leading-[1.12] tracking-[-0.025em] text-label">{title}</h2>
           {caption && <p className="mt-1.5 max-w-[64ch] text-body text-label-2">{caption}</p>}
         </div>
         {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
@@ -43,6 +44,12 @@ export function Group({ id, title, caption, aside, index, children }: { id?: str
       {children}
     </section>
   );
+}
+
+/** "01 / Path" becomes the sign 01 | Path; a plain label takes its first letter as the code. */
+function IndexSign({ index, code }: { index: string; code?: string }) {
+  const m = index.match(/^(\S+) \/ (.+)$/);
+  return m ? <Eyebrow code={code ?? m[1]!}>{m[2]}</Eyebrow> : <Eyebrow code={code ?? index.charAt(0)}>{index}</Eyebrow>;
 }
 
 /** Empty state line inside a card. */

@@ -1,6 +1,7 @@
-import { ArrowUpRight, ChevronRight, Plane } from "lucide-react";
+import { ChevronRight, Plane } from "lucide-react";
 import Link from "next/link";
 import { GradeRunway, type GradedApp } from "@/app/_components/GradeRunway";
+import { GuideTile } from "@/app/_components/GuideTile";
 import { HowItWorks } from "@/app/_components/HowItWorks";
 import { AppLogo, Badge, Card, Empty, GradeBadge, Group, ICON, SearchField } from "@/app/_components/ui";
 import { libraryGuides, recentGenerated } from "@/lib/guides";
@@ -84,43 +85,13 @@ export default async function Home() {
       <div className="mt-16"><GradeRunway apps={graded} /></div>
 
       <div className="mx-auto max-w-[1200px] space-y-16 px-4 pb-16 pt-4 sm:px-8">
-        <Group id="library" index="Library" title="Ready to read" caption="Library guides, AI-assisted check">
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {library.map((g) => {
-              const s = guideState(g);
-              const r = s.kind === "grade" ? s.grade : null;
-              return (
-                <li key={g.slug}>
-                  <Link
-                    href={`/guides/${g.slug}`}
-                    className="group relative flex h-full flex-col overflow-hidden rounded-[20px] border border-hairline bg-card p-5 shadow-card transition duration-200 ease-out hover:-translate-y-0.5 hover:border-label-3 hover:shadow-pop"
-                  >
-                    <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[linear-gradient(180deg,rgb(103_190_220/0.16),rgb(251_243_228/0.25)_60%,transparent)] transition-opacity duration-200 group-hover:opacity-[1.6]" />
-                    <div className="relative flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <AppLogo slug={g.slug} homepage={g.homepage} size={36} className="mb-3 shadow-card" />
-                        <div className="font-serif text-[22px] leading-[1.15] tracking-[-0.02em] text-label">{g.app_name}</div>
-                        <p className="mt-1.5 line-clamp-2 min-h-[32px] text-caption text-label-2">{r?.reason}</p>
-                      </div>
-                      <GradeBadge grade={r?.grade} />
-                    </div>
-                    {r && (
-                      <dl className="relative mt-5 grid grid-cols-2 gap-3 border-t border-dashed border-hairline pt-4">
-                        <div>
-                          <dt className="eyebrow">First connection</dt>
-                          <dd className="mt-1 text-body font-medium tabular-nums text-label">{r.time_to_first_connection.label}</dd>
-                        </div>
-                        <div>
-                          <dt className="eyebrow">Production</dt>
-                          <dd className="mt-1 text-body font-medium tabular-nums text-label">{r.time_to_production.label}</dd>
-                        </div>
-                      </dl>
-                    )}
-                    <ArrowUpRight {...ICON} className="absolute bottom-5 right-5 text-label-3 opacity-0 transition duration-200 ease-out group-hover:opacity-100" />
-                  </Link>
-                </li>
-              );
-            })}
+        <Group id="library" index="Library" title="Ready to read" caption="Library guides, AI-assisted check. In each tile the runway is the grade: the longer it is, the longer until your users connect.">
+          <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {library.map((g, i) => (
+              <li key={g.slug}>
+                <GuideTile slug={g.slug} name={g.app_name} state={guideState(g)} layout={i} />
+              </li>
+            ))}
           </ul>
         </Group>
 

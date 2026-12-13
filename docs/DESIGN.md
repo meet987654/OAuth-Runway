@@ -44,10 +44,10 @@ thing in focus, the evidence.
 ## Components
 
 - **Chip** is the pill above a heading. It has an optional ink disc with an icon.
-- **Index pill** is a mono pill such as `01 / Path`, used as `Group`'s `index`.
+- **Eyebrow** (`Eyebrow`) is the index over every section heading: a paper pill with a small green code tile and the label. `Group`'s `index` uses it (`01 / Path` becomes 01 | Path; a plain label takes its first letter as the code), and so do the numbered sections of /report and /ops.
 - **SectionHead** combines a chip, a serif title, a caption and optional actions on the right. It can be centred, as
   on the landing page.
-- **SkyBand** is the hero sky as a band. Use it for page headers (report, ops, guide header, 404, error).
+- **SkyBand** is the hero sky as a band. Use it for the guide header, 404 and error. /report and /ops use a green campaign tile instead (below).
 - **Buttons:** pills. `primary` is ink, `secondary` is a paper card. The hero search is the large pill with an ink
   "Look up" button.
 - **Ink card:** the one item in focus (the active step). It sits on an ink panel inside a paper frame and is lifted
@@ -57,7 +57,9 @@ thing in focus, the evidence.
 - **Logo marks:** full colour on paper tiles (`AppLogo`). On the hero image they are white silhouettes
   (`public/logos/white/`) next to the name in white.
 - **Grade runway** (`GradeRunway`): the A–E scale as an aerial photograph of a runway running down the page, after a real overhead shot of a 737 holding at the threshold. It has weathered asphalt with darker side strips and concrete shoulders (`public/runway/asphalt.webp`, `concrete.webp`), mown fields (`field.webp`), greener on the watered verge either side, with faint mowing stripes, white paint only (piano keys, 18 and 36, centreline, touchdown bars, a yellow hold line), a crossing taxiway at E closed with yellow Xs, and a Boeing 737-800 top view (white, orange tail) with the long shadow of a low sun (`public/plane/`, CC BY-SA 3.0, credited in the footer). Edge-light fixtures line the shoulders and fine grooving crosses the asphalt. Cloud shadows drift slowly over the whole scene (`.cloud-shadow` in globals.css, off under reduced motion). A photographic grade sits over it: warm light, a vignette and grain (`grain.webp`). Each grade is a frosted-glass panel, as on macOS: a dark translucent pane (backdrop blur 28px) with a lit top edge, a 22px radius and a thin white border. It holds a large serif letter, the grade's name, one line of meaning and the apps as white pills, joined to the runway by a thin leader line. Scrolling moves the plane down the runway; the camera follows and the plane eases after the scroll in both directions. The annotation it has reached is fully legible and the rest rest dimmed. Nothing glows or changes colour, and there is no takeoff. Per frame only the plane's transform changes.
-- **Footer:** the brand and link columns on light grey, rising into the sky-and-hills picture (white at its top, so there is no edge), with a giant white "runway" sunk behind the front hills (`public/footer/hills.webp` plus `hills-front.webp`, the hills cut out). No icons.
+- **Guide tile** (`GuideTile`): each library guide on the home page, as an editorial campaign card set. A square of grainy green field (`#5b9d57`, `field.webp` and `grain.webp` over it), full bleed, 18px radius. One aerial element: a runway cut into the field, seen from above, whose length is the grade (A short to D long; E short and closed with yellow crosses; a range paints the uncertain stretch pale). One warm accent: an orange ball at the runway's threshold. The app's name in large white sans (medium weight, tight), a few words of small serif text (the grade and its reason) and the white Runway mark (`LogoMark white`) in a corner. Four layouts rotate across the set: title top-left, bottom-right or centred, with the mark in a different corner. No plane, no grade pill, no icons. Agent guides stay a plain list in a card.
+- **Report and Ops header** (`DocView`): a wide campaign tile in the guide-tile style: green field, one long runway cut on a diagonal at the right with the orange ball, small serif text top-left, the white mark top-right and the title in large white sans bottom-left. The stat tiles below are green field tiles: mono label, big white sans figure, serif line.
+- **Footer:** the brand and link columns on white, rising into the sky-and-hills picture (white at its top, so there is no edge), with a giant white "runway" sunk behind the front hills (`public/footer/hills.webp` plus `hills-front.webp`, the hills cut out). No icons.
 
 ## Motion
 

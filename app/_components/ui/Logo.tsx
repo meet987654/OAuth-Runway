@@ -7,7 +7,16 @@ const EDGES: [number, number][] = [
 ];
 const DASHES: [number, number][] = [[3, 6], [3, 4], [3, 2]];
 
-export function LogoMark({ size = 22, className = "" }: { size?: number; className?: string }) {
+/** `white`: the mark alone in white, no tile, for use on pictures (the guide tiles, the report header). */
+export function LogoMark({ size = 22, className = "", white = false }: { size?: number; className?: string; white?: boolean }) {
+  if (white)
+    return (
+      <svg width={size} height={size} viewBox="-1 -1 9 9" aria-hidden className={className} shapeRendering="crispEdges">
+        {EDGES.map(([x, y]) => <rect key={`e${x}${y}`} x={x} y={y} width="1" height="1" fill="#ffffff" />)}
+        {DASHES.map(([x, y]) => <rect key={`d${y}`} x={x} y={y} width="1" height="1" fill="#ffffff" opacity="0.6" />)}
+        <rect x="3" y="0" width="1" height="1" fill="#ffffff" />
+      </svg>
+    );
   return (
     <svg width={size} height={size} viewBox="-1 -1 9 9" aria-hidden className={className} shapeRendering="crispEdges">
       <rect x="-1" y="-1" width="9" height="9" rx="1.6" className="fill-ink" />

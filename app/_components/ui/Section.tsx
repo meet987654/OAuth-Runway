@@ -4,6 +4,7 @@
  * - SectionHead: a pill chip (icon disc + short label) over a serif heading, centred or left-aligned.
  * - Chip: the pill on its own.
  * - SkyBand: the hero's sky as a header band (gradient and soft sun), the brand world on inner pages.
+ * - Eyebrow: the index over every section heading, a paper pill with a small green code tile.
  */
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -45,5 +46,15 @@ export function SkyBand({ className = "", children }: { className?: string; chil
       <div aria-hidden className="pointer-events-none absolute -bottom-1/2 right-[12%] h-[160%] w-[55%] rounded-full bg-[radial-gradient(closest-side,rgb(255_244_214/0.85),rgb(255_244_214/0))]" />
       {children}
     </div>
+  );
+}
+
+/** Section eyebrow: a paper pill with a small green code tile ("01", "L") and the label. */
+export function Eyebrow({ code, children, className = "" }: { code: string; children?: ReactNode; className?: string }) {
+  return (
+    <span className={`inline-flex h-7 select-none items-center gap-2 rounded-full border border-hairline bg-card py-1 pl-1 text-caption text-label-2 shadow-card ${children ? "pr-3" : "pr-1"} ${className}`}>
+      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#2f6b3a] px-1.5 font-mono text-[10px] font-medium leading-none text-white">{code}</span>
+      {children}
+    </span>
   );
 }
